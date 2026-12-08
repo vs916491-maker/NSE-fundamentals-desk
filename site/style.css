@@ -404,4 +404,8 @@ details.method ul { padding-left: 18px; }
 .scr-btns .btn { min-height: 36px; }
 .scr-btns .btn.primary { padding-left: 26px; padding-right: 26px; }
 .scr label.scr-chk { flex-direction: row; align-items: center; gap: 6px; font-size: 13px; color: var(--ink); cursor: pointer; white-space: nowrap; margin-right: auto; }
+.scr label[hidden] { display: none; }
+.scr-mode { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
+.scr-mode .seg button { font-size: 13px; }
+.scr-desc { font-size: 12px; flex: 1 1 260px; }
 .scr label.scr-chk input[type=checkbox] { width: auto; min-height: auto; accent-color: var(--accent); margin: 0; cursor: pointer; }

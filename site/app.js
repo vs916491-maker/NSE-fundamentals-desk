@@ -1,5 +1,6 @@
 "use strict";
 const $ = (s) => document.querySelector(s);
+const $$ = (s) => document.querySelectorAll(s);
 const TAGS = [
   ["Results", "Results"], ["Order", "Orders"], ["Penalty", "Penalties"], ["Buyback", "Buybacks"],
   ["Rating", "Ratings"], ["RedFlag", "Red flags"], ["Management", "Management"], ["Other", "Routine"],
@@ -771,6 +772,10 @@ const SCR_FIELDS = [   // box id, row key, "min" keeps rows at or above the numb
   ["scrRevQ", "rev_qoq", "min"], ["scrPatQ", "pat_qoq", "min"], ["scrRevY", "rev_yoy", "min"], ["scrPatY", "pat_yoy", "min"],
   ["scrCap", "mcap", "min"], ["scrPe", "pe", "max"], ["scrOpm", "opm", "min"], ["scrNpm", "npm", "min"],
 ];
+// "Strong Growth" screener (decided 8 Dec 2026, Balanced): the latest quarter must be the best of the last 6 quarters in both
+// sales and profit, beat the same quarter a year ago by these margins, and show wider operating and net margins.
+const SG_REV_YOY = 20, SG_PAT_YOY = 30, SG_MARGIN_PTS = 2, SG_MIN_QTRS = 5;
+const SCR_GFIELDS = [["scrGCapMin", "capMin", "mcap", "min"], ["scrGCapMax", "capMax", "mcap", "max"], ["scrGPeMin", "peMin", "pe", "min"], ["scrGPeMax", "peMax", "pe", "max"]];
 const scrPrevQe = (qe) => { const d = new Date(qe + "T00:00:00Z"); return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - 2, 0)).toISOString().slice(0, 10); };
 const scrYearAgo = (qe) => (+qe.slice(0, 4) - 1) + qe.slice(4);
 const scrMonths = (p) => p?.s && p?.e ? Math.round((new Date(p.e) - new Date(p.s)) / 864e5 / 30.44) : null;
@@ -809,7 +814,30 @@ function scrRow(sym, f, px) {
     rev_qoq: r1(grow(q.rev, pq.rev)), pat_qoq: r1(grow(q.pat, pq.pat)), rev_yoy: r1(revY), pat_yoy: r1(patY),
     pe, opm: f.finco ? null : r1(ratio(q.op, q.rev) == null ? null : ratio(q.op, q.rev) * 100),
     npm: r1(ratio(q.pat, q.rev) == null ? null : ratio(q.pat, q.rev) * 100),
+    ...(({ sg, best, nq, opm_chg, npm_chg }) => ({ sg, best, nq, opm_chg: r1(opm_chg), npm_chg: r1(npm_chg) }))(scrGrowth(f, oneOff)),
   };
+}
+// Strong Growth test on the quarterly bars of the Sales / PAT / Margins charts (f.qs, up to 6 quarters).
+// Returns the numbers for the table and sg = true when every rule passes.
+function scrGrowth(f, oneOff) {
+  const qs = f.qs || [], L = qs[qs.length - 1];
+  const out = { sg: false, opm_ya: null, npm_ya: null, opm_chg: null, npm_chg: null, best: false, nq: qs.length };
+  if (!L || L.e !== f.qe || f.finco) return out;                 // banks / lenders: no operating margin
+  const ya = qs.find((x) => x.e === scrYearAgo(L.e)) || (f.py?.e === scrYearAgo(L.e) ? f.py : null);
+  const m = (r, k) => r && r.rev > 0 && r[k] != null ? r[k] / r.rev * 100 : null;
+  const prev = qs.slice(0, -1);
+  out.best = prev.length > 0 && L.rev >= Math.max(...prev.map((x) => x.rev ?? -Infinity)) && L.pat >= Math.max(...prev.map((x) => x.pat ?? -Infinity));
+  if (!ya) return out;
+  out.opm_ya = m(ya, "op"); out.npm_ya = m(ya, "pat");
+  const opm = m(L, "op"), npm = m(L, "pat");
+  if (opm != null && out.opm_ya != null) out.opm_chg = opm - out.opm_ya;
+  if (npm != null && out.npm_ya != null) out.npm_chg = npm - out.npm_ya;
+  const revY = ya.rev > 0 ? (L.rev / ya.rev - 1) * 100 : null;
+  const patY = ya.pat > 0 && L.pat > 0 ? (L.pat / ya.pat - 1) * 100 : null;   // growth from a loss does not count
+  out.sg = qs.length >= SG_MIN_QTRS && out.best && !oneOff &&
+    revY != null && revY >= SG_REV_YOY && patY != null && patY >= SG_PAT_YOY &&
+    out.opm_chg != null && out.opm_chg >= SG_MARGIN_PTS && out.npm_chg != null && out.npm_chg >= SG_MARGIN_PTS;
+  return out;
 }
 let scrLoad;
 function scrUniverse() {
@@ -840,9 +868,34 @@ const SCR_COLS = [
   { key: "opm", label: "OPM %", f: (r) => num1(r.opm) },
   { key: "npm", label: "NPM %", f: (r) => num1(r.npm) },
 ];
+const pts = (v) => v == null ? '<span class="dim">–</span>' : `<span class="${v >= 0 ? "up" : "down"}">${v > 0 ? "+" : ""}${inr(v, 1)} pts</span>`;
+const SCR_GCOLS = [
+  SCR_COLS[0], SCR_COLS[1], SCR_COLS[2], SCR_COLS.find((c) => c.key === "pe"),
+  { key: "rev", label: "Sales ₹cr", f: (r) => cr(r.rev) },
+  { key: "rev_yoy", label: "Sales YoY", f: (r) => pct(r.rev_yoy) },
+  { key: "rev_qoq", label: "Sales QoQ", f: (r) => pct(r.rev_qoq) },
+  { key: "pat", label: "PAT ₹cr", f: (r) => cr(r.pat) },
+  { key: "pat_yoy", label: "PAT YoY", f: (r) => pct(r.pat_yoy) },
+  { key: "pat_qoq", label: "PAT QoQ", f: (r) => pct(r.pat_qoq) },
+  { key: "opm", label: "OPM %", f: (r) => num1(r.opm) },
+  { key: "opm_chg", label: "OPM vs yr ago", f: (r) => pts(r.opm_chg) },
+  { key: "npm", label: "NPM %", f: (r) => num1(r.npm) },
+  { key: "npm_chg", label: "NPM vs yr ago", f: (r) => pts(r.npm_chg) },
+];
+const scrModeNow = () => $("#scrMode button.on")?.dataset.mode || "custom";
+function scrSetMode(mode) {
+  $$("#scrMode button").forEach((b) => b.classList.toggle("on", b.dataset.mode === mode));
+  $$("#scrForm .scr-c").forEach((el) => { el.hidden = mode !== "custom"; });
+  $$("#scrForm .scr-g").forEach((el) => { el.hidden = mode !== "growth"; });
+  $("#scrDesc").textContent = mode === "growth"
+    ? `Latest quarter = best of the last 6 in sales and profit · Sales YoY ≥ ${SG_REV_YOY}% · PAT YoY ≥ ${SG_PAT_YOY}% · OPM and NPM up ≥ ${SG_MARGIN_PTS} pts vs a year ago`
+    : "";
+}
 function scrRead() {
-  const v = {};
+  const v = { mode: scrModeNow() };
   SCR_FIELDS.forEach(([id, key]) => { const t = $("#" + id).value.trim(); if (t !== "" && isFinite(+t)) v[key] = +t; });
+  v.g = {};
+  SCR_GFIELDS.forEach(([id, key]) => { const t = $("#" + id).value.trim(); if (t !== "" && isFinite(+t)) v.g[key] = +t; });
   if ($("#scrLatestQ").checked) v.latestOnly = true;
   return v;
 }
@@ -851,7 +904,9 @@ function scrRestore() {
   let v = {};
   try { v = JSON.parse(localStorage.getItem("fd_screener") || "{}") || {}; } catch (e) { v = {}; }
   SCR_FIELDS.forEach(([id, key]) => { if (v[key] != null) $("#" + id).value = v[key]; });
+  SCR_GFIELDS.forEach(([id, key]) => { if (v.g?.[key] != null) $("#" + id).value = v.g[key]; });
   $("#scrLatestQ").checked = !!v.latestOnly;
+  scrSetMode(v.mode === "growth" ? "growth" : "custom");
 }
 async function renderScreen() {
   const box = $("#scrOut");
@@ -861,6 +916,7 @@ async function renderScreen() {
   const all = await scrUniverse();
   // the newest quarter end any company in the universe has reported — used by "Latest quarter only"
   const maxQe = all.reduce((m, r) => (r.qe && (!m || r.qe > m) ? r.qe : m), null);
+  if (S.scr.mode === "growth") return renderGrowth(all, maxQe);
   const v = S.scr, used = SCR_FIELDS.filter(([, key]) => v[key] != null);
   const rows = all.filter((r) => {
     if (v.latestOnly && r.qe !== maxQe) return false;    // still on an older quarter: hasn't reported this season yet
@@ -881,6 +937,31 @@ async function renderScreen() {
     `A company with no number for a filter you set is left out (banks and lenders have no OPM; loss-makers have no P/E; a year-ago quarter is needed for YoY). ` +
     `Growth from a loss or a tiny base can look huge. Click a column to sort, a symbol to open the stock.`;
   table($("#scrTable"), "scr", SCR_COLS, rows, ["pat_yoy", false]);
+}
+
+function renderGrowth(all, maxQe) {
+  const v = S.scr, g = v.g || {}, used = SCR_GFIELDS.filter(([, key]) => g[key] != null);
+  const rows = all.filter((r) => {
+    if (!r.sg) return false;
+    if (v.latestOnly && r.qe !== maxQe) return false;
+    return used.every(([, key, col, kind]) => {
+      const x = r[col];
+      if (x == null || (col === "pe" && x === -1)) return false;
+      return kind === "min" ? x >= g[key] : x <= g[key];
+    });
+  });
+  const f0 = (x) => inr(x, 1).replace(/\.0$/, "");
+  const range = (lo, hi, unit) => lo != null && hi != null ? `${f0(lo)}–${f0(hi)}${unit}` : lo != null ? `≥ ${f0(lo)}${unit}` : `≤ ${f0(hi)}${unit}`;
+  const said = [g.capMin != null || g.capMax != null ? `MCap ₹${range(g.capMin, g.capMax, " cr")}` : "",
+    g.peMin != null || g.peMax != null ? `P/E ${range(g.peMin, g.peMax, "")}` : ""].filter(Boolean).join(" · ");
+  $("#scrNote").innerHTML = `<b>Strong Growth:</b> <b>${rows.length}</b> of ${all.length} companies with market cap ≥ ₹${SCR_MIN_MCAP} cr` +
+    (v.latestOnly && maxQe ? `, only those that have reported ${qLabel(maxQe)} results` : "") + (said ? `, ${said}` : "") + ". " +
+    `Rules: the latest quarter is the highest of the last 6 quarters in both sales and net profit (at least 5 quarters on file); ` +
+    `sales up ≥ ${SG_REV_YOY}% and profit up ≥ ${SG_PAT_YOY}% on the same quarter a year ago (profit positive in both); ` +
+    `operating margin (OPM) and net margin (NPM) each at least ${SG_MARGIN_PTS} points wider than a year ago. ` +
+    `Left out: banks and lenders (no operating margin) and quarters where other income is over half of profit before tax or a one-off item is over a quarter of it. ` +
+    `A P/E box leaves out loss-makers; P/E as on the Ideas tab (<b>rr</b> = run-rate). One strong quarter can still be seasonal — open the stock and check the charts. Click a column to sort, a symbol to open the stock.`;
+  table($("#scrTable"), "scrg", SCR_GCOLS, rows, ["pat_yoy", false]);
 }
 
 // ---------- stock search (box in the header and on the Stock Screener tab) ----------
@@ -1421,15 +1502,17 @@ async function init() {
   ["#showOther", "#resCap", "#resVerdict", "#holdMin", "#instOnly", "#dealSide", "#addSide", "#addMin", "#ideaTheme", "#ideaLabel"].forEach((s) => $(s).addEventListener("change", render));
   $("#stockQ").addEventListener("change", () => goToStock($("#stockQ").value));
   scrRestore();
+  $$("#scrMode button").forEach((b) => { b.onclick = () => { scrSetMode(b.dataset.mode); scrSave(scrRead()); }; });
   $("#scrForm").addEventListener("submit", (e) => {
     e.preventDefault();
     S.scr = scrRead(); scrSave(S.scr);
     if (location.hash === "#stock") render(); else location.hash = "#stock";
   });
   $("#scrClear").onclick = () => {
-    SCR_FIELDS.forEach(([id]) => { $("#" + id).value = ""; });
+    const mode = scrModeNow();
+    (mode === "growth" ? SCR_GFIELDS : SCR_FIELDS).forEach(([id]) => { $("#" + id).value = ""; });
     $("#scrLatestQ").checked = false;
-    S.scr = null; scrSave({});
+    S.scr = null; scrSave(scrRead());
     if (location.hash === "#stock") render();
   };
   const gq = $("#globalQ");

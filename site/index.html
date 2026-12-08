@@ -199,14 +199,20 @@
       <input id="stockQ" type="search" list="symList" placeholder="Type a symbol or company name, e.g. TCS" autocomplete="off">
     </div>
     <form id="scrForm" class="scr" autocomplete="off">
-      <label>Sales growth QoQ %<input id="scrRevQ" type="number" step="any" inputmode="decimal" placeholder="min"></label>
-      <label>PAT growth QoQ %<input id="scrPatQ" type="number" step="any" inputmode="decimal" placeholder="min"></label>
-      <label>Sales growth YoY %<input id="scrRevY" type="number" step="any" inputmode="decimal" placeholder="min"></label>
-      <label>PAT growth YoY %<input id="scrPatY" type="number" step="any" inputmode="decimal" placeholder="min"></label>
-      <label>Market cap ₹cr<input id="scrCap" type="number" step="any" min="500" inputmode="decimal" placeholder="min 500"></label>
-      <label>P/E<input id="scrPe" type="number" step="any" min="0" inputmode="decimal" placeholder="max"></label>
-      <label>OPM %<input id="scrOpm" type="number" step="any" inputmode="decimal" placeholder="min"></label>
-      <label>NPM %<input id="scrNpm" type="number" step="any" inputmode="decimal" placeholder="min"></label>
+      <div class="scr-mode"><span>Screener</span><div class="seg" id="scrMode"><button type="button" data-mode="custom">Custom filters</button><button type="button" data-mode="growth">Strong Growth</button></div>
+        <span class="scr-desc dim" id="scrDesc"></span></div>
+      <label class="scr-g">Market cap ₹cr<input id="scrGCapMin" type="number" step="any" min="500" inputmode="decimal" placeholder="min 500"></label>
+      <label class="scr-g">Market cap ₹cr<input id="scrGCapMax" type="number" step="any" min="0" inputmode="decimal" placeholder="max"></label>
+      <label class="scr-g">P/E<input id="scrGPeMin" type="number" step="any" min="0" inputmode="decimal" placeholder="min"></label>
+      <label class="scr-g">P/E<input id="scrGPeMax" type="number" step="any" min="0" inputmode="decimal" placeholder="max"></label>
+      <label class="scr-c">Sales growth QoQ %<input id="scrRevQ" type="number" step="any" inputmode="decimal" placeholder="min"></label>
+      <label class="scr-c">PAT growth QoQ %<input id="scrPatQ" type="number" step="any" inputmode="decimal" placeholder="min"></label>
+      <label class="scr-c">Sales growth YoY %<input id="scrRevY" type="number" step="any" inputmode="decimal" placeholder="min"></label>
+      <label class="scr-c">PAT growth YoY %<input id="scrPatY" type="number" step="any" inputmode="decimal" placeholder="min"></label>
+      <label class="scr-c">Market cap ₹cr<input id="scrCap" type="number" step="any" min="500" inputmode="decimal" placeholder="min 500"></label>
+      <label class="scr-c">P/E<input id="scrPe" type="number" step="any" min="0" inputmode="decimal" placeholder="max"></label>
+      <label class="scr-c">OPM %<input id="scrOpm" type="number" step="any" inputmode="decimal" placeholder="min"></label>
+      <label class="scr-c">NPM %<input id="scrNpm" type="number" step="any" inputmode="decimal" placeholder="min"></label>
       <div class="scr-btns">
         <label class="scr-chk"><input id="scrLatestQ" type="checkbox">Latest quarter only</label>
         <button type="button" id="scrClear" class="btn">Clear</button>
