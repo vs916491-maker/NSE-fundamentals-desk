@@ -37,6 +37,7 @@ Daily digest of NSE corporate filings for all listed stocks, plus a nightly emai
 ## Schedule (IST)
 - `collect.yml`: 14:00 (2 PM refresh), 18:45 (end-of-day + email), 20:00 (fallback, skips if done). Supabase pg_cron also starts the evening run with `--email` and a late run at ~23:30 for late filers.
 - Email sent **only after the end-of-day refresh**; by 10 PM is fine. Includes "Investment ideas: new / dropped".
+- Email sections (9 Dec 2026, his request): FII/DII activity → **FII/DII Adding: new stocks** (`adding_block` in `mailer.py`: stocks newly on the Adding tab's default list — 30D, All, net buyers, net ≥ ₹5 cr, `ADD_WIN`/`ADD_MIN` — vs the day before, with a buy deal that day; MCap, net ₹ cr, net % equity, buyers, top 3 institutions) → news → ideas → results, orders, buybacks, red flags, ratings, holdings, deals. **Penalties / regulatory actions removed from the email** (still on the Today tab).
 - Ideas are rebuilt with the end-of-day refresh only (not the 2 PM one); `--ideas-only` rebuilds them on demand.
 - `news.yml`: hourly, 8 AM–11 PM (Supabase starts it; GitHub cron is backup).
 - Shared Supabase project, token and scheduling pattern: see F&O Desk notes.

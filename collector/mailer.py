@@ -96,6 +96,71 @@ def news_block():
     return section("📰 Market news: key drivers", f'<ul style="padding-left:18px;margin:0;font-size:14px">{rows}</ul>')
 
 
+ADD_WIN, ADD_MIN = 30, 5  # same as the FII/DII Adding tab's default view: 30D, All, Net buyers, Net >= ₹5 cr
+
+
+def _adding_list(rows, to, win=ADD_WIN):
+    """FII/DII Adding tab logic: per stock net ₹ cr, net qty, buyers over the window ending `to`."""
+    from datetime import timedelta
+    fr = (date.fromisoformat(to) - timedelta(days=win - 1)).isoformat()
+    agg = {}
+    for dt, _kind, sym, client, side, qty, _px, val, typ in rows:
+        if dt < fr or dt > to:
+            continue
+        a = agg.setdefault(sym, {"buy": 0.0, "sell": 0.0, "nq": 0.0, "buyers": {}, "today": False})
+        if side == "BUY":
+            a["buy"] += val
+            b = a["buyers"].setdefault(client, [0.0, typ])
+            b[0] += val
+            if dt == to:
+                a["today"] = True
+        else:
+            a["sell"] += val
+        a["nq"] += qty if side == "BUY" else -qty
+    return {s: a for s, a in agg.items() if a["buy"] - a["sell"] >= ADD_MIN}
+
+
+def adding_block(day):
+    """Stocks that newly entered the FII/DII Adding list today (fresh institutional buying)."""
+    try:
+        import json
+        from datetime import timedelta
+        here = os.path.dirname(os.path.abspath(__file__))
+        with open(os.path.join(here, "..", "site", "data", "inst_deals.json")) as f:
+            data = json.load(f)
+    except Exception:
+        return ""
+    d = day["date"]
+    rows = data.get("rows") or []
+    if not rows or (data.get("to") or "") < d:
+        return ""
+    now = _adding_list(rows, d)
+    before = _adding_list(rows, (date.fromisoformat(d) - timedelta(days=1)).isoformat())
+    new = sorted((s for s, a in now.items() if s not in before and a["today"]),
+                 key=lambda s: -(now[s]["buy"] - now[s]["sell"]))
+    shares, mcap, names = data.get("shares") or {}, data.get("mcap") or {}, data.get("names") or {}
+    head = (f'<p style="margin:0 0 6px;color:{GREY};font-size:13px">{len(now)} stocks on the list '
+            f'({ADD_WIN}-day window, institutional net buying ≥ ₹{ADD_MIN} cr in bulk/block deals). '
+            f'New = not on the list yesterday, with a fresh buy deal today.</p>')
+    if not new:
+        return section("🏛️ FII/DII Adding: no new stocks today", head)
+    out = []
+    for s in new[:12]:
+        a = now[s]
+        net = a["buy"] - a["sell"]
+        sh = shares.get(s)
+        pe = f'{a["nq"] / sh * 100:+.2f}%' if sh else "–"
+        who = sorted(a["buyers"].items(), key=lambda x: -x[1][0])
+        whos = "<br>".join(f'{e(c[:34])} <span style="color:{GREY}">({e(t or "")} ₹{cr(v)})</span>' for c, (v, t) in who[:3])
+        if len(who) > 3:
+            whos += f'<br><span style="color:{GREY}">+{len(who) - 3} more</span>'
+        out.append([f'<b>{e(s)}</b><br><span style="color:{GREY};font-size:11px">{e(names.get(s, "")[:30])}</span>',
+                    cr(mcap.get(s)), f'<b style="color:{GREEN}">+{cr(net)}</b>', pe, len(who), whos])
+    more = f'<p style="margin:6px 0 0;color:{GREY};font-size:12px">+{len(new) - 12} more on the site.</p>' if len(new) > 12 else ""
+    return section(f"🏛️ FII/DII Adding: {len(new)} new stock{'s' if len(new) != 1 else ''}",
+                   head + table(["Stock", "MCap ₹cr", "Net ₹cr", "Net % equity", "Buyers", "Institutions"], out) + more)
+
+
 def ideas_block(day):
     """New and dropped investment ideas (Ideas tab), only when they were rebuilt for this day."""
     idx = day.get("ideas") or {}
@@ -152,8 +217,8 @@ def build(day):
                  f'{a["pct_mcap"]:.1f}%' if a.get("pct_mcap") else "–", e((a.get("text") or "")[:110])] for a in orders[:15]]
         parts.append(section(f"🟢 Orders ({len(orders)})", table(["Stock", "Value ₹cr", "% of MCap", "Detail"], rows)))
 
-    for tag, icon, title in (("Penalty", "🔴", "Penalties / regulatory actions"), ("Buyback", "🔵", "Buybacks"),
-                             ("RedFlag", "⚠️", "Red flags")):
+    # Penalties / regulatory actions left out of the email on purpose (Vivek, 9 Dec 2026); still on the site's Today tab.
+    for tag, icon, title in (("Buyback", "🔵", "Buybacks"), ("RedFlag", "⚠️", "Red flags")):
         items = by(tag)
         if items:
             rows = [[f'<b>{e(a["sym"])}</b>', e(a.get("subj")), e((a.get("text") or "")[:140])] for a in items[:12]]
@@ -184,17 +249,22 @@ def build(day):
                  cr(x["value_cr"])] for x in inst[:12]]
         parts.append(section(f"💼 Institutional bulk/block deals ({len(inst)})", table(["Stock", "Client", "Type", "Side", "₹cr"], rows)))
 
+    ab = adding_block(day)
     parts.insert(0, flows_block(day))
+    if ab:
+        parts.insert(1, ab)
+    pos = 2 if ab else 1
     nb = news_block()
     if nb:
-        parts.insert(1, nb)
+        parts.insert(pos, nb)
+        pos += 1
     ib = ideas_block(day)
     if ib:
-        parts.insert(2 if nb else 1, ib)
+        parts.insert(pos, ib)
     if len(parts) == 1:
         parts.append("<p>No tagged events today.</p>")
 
-    counts = " · ".join(f"{k}: {len(by(k))}" for k in ("Order", "Penalty", "Buyback", "RedFlag"))
+    counts = " · ".join(f"{k}: {len(by(k))}" for k in ("Order", "Buyback", "RedFlag"))
     nice = date.fromisoformat(d).strftime("%a %d %b %Y")
     errors = "".join(f'<p style="color:{RED};font-size:12px">Data issue: {e(x)}</p>' for x in day.get("errors", []))
     return f"""<div style="font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;max-width:720px;margin:auto;color:#222">
