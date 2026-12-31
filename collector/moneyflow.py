@@ -232,7 +232,7 @@ def group_rows(f, g, least, inst, mcap):
         net = round(sum(inst.get(x, {}).get("net", 0) for x in mem), 1)
         out.append({"name": k, "n": len(have), "score": now[k], "chg5": now[k] - old[k], "flow": label(now[k], float(flow[k].iloc[-1]), float(r1[k].iloc[-1]), quad[k]),
                     "dflow": _r(flow[k].iloc[-1], 3), "surge": _r(surge[k].iloc[-1], 2), "quad": quad[k], "m1": _r((lvl[k].iloc[-1] / lvl[k].iloc[-22] - 1) * 100, 1),
-                    "rs1m": _r(r1[k].iloc[-1], 1), "rs3m": _r(r3[k].iloc[-1], 1), "up": sum(m1[x] > 0 for x in have),
+                    "rs1m": _r(r1[k].iloc[-1], 1), "rs3m": _r(r3[k].iloc[-1], 1), "up": int(sum(m1[x] > 0 for x in have)),
                     "b50": round(100 * sum(c[x] > d50[x] for x in have) / len(have)) if have else None, "inst": net,
                     "buy": pick(liq[:3]), "sell": pick(liq[::-1][:3]), "mcap": round(sum(mcap.get(x) or 0 for x in mem))})
     return sorted(out, key=lambda x: -x["score"])
