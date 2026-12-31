@@ -15,14 +15,20 @@ calm base of 20-60 sessions that it
   BO  has just closed above today, or
   GR  is within 3% of clearing while its last 10 lows hold above the base low ("getting ready").
 Exit: stop at the base low or 4 ATR, then trailing 4 ATR below the highest close; 90 sessions at most.
+Emerging themes (information only, never used by the ideas): collector/emerging.csv lists each theme's words and its
+known stocks (a stock can be in several); companies outside the list whose filings use those words are shown as
+"also entering". collector/unique.csv = niche leaders. Listed stocks that Sector Strength does not hold get their own
+price history from NSE (cache/mf_extra/), kept out of the 23 themes, the strength ranks and the ideas.
 Files: site/data/moneyflow.json, cache/moneyflow_log.json (track record), cache/fii_sector.json."""
 from __future__ import annotations
 
+import csv
 import html
 import io
 import logging
 import os
 import re
+import time
 from datetime import date, datetime, timedelta
 
 import numpy as np
@@ -38,7 +44,9 @@ NSDL = "https://www.fpi.nsdl.co.in/web/"
 MONTHS = 20                 # months of history read on each run
 MIN_VALUE_CR = 5            # 20-day average turnover
 MIN_PRICE = 30
-MIN_THEME, MIN_IND = 7, 4   # smallest group shown
+MIN_THEME, MIN_IND, MIN_EM = 7, 4, 3   # smallest group shown
+NEW_DAYS = 60               # "also entering": filings of the last 60 days
+NOT_NEWS = re.compile(r"incident|ransomware|unauthori[sz]ed|fraud|news item|media report|clarif|penalt|litigation|trading window|address of", re.I)
 FLOW_IN, FLOW_OUT = 55, 40  # flow score limits for the labels
 FLOW_DLV = 0.03             # delivery money flow that counts as clear buying (-0.03 = selling)
 BASES = (20, 25, 30, 40, 50, 60)
@@ -177,15 +185,17 @@ def measures(T, n5, theme: dict) -> dict:
     return f
 
 
-def _groups(f, g: dict, least: int) -> pd.Series:
-    s = pd.Series({k: v for k, v in g.items() if v and k in f["c"].columns})
+def _groups(f, g, least: int) -> pd.Series:
+    """symbol -> group. `g` is a dict, or (symbol, group) pairs when a stock can be in several groups."""
+    pairs = [(k, v) for k, v in (g.items() if isinstance(g, dict) else g) if v and k in f["c"].columns]
+    s = pd.Series([v for _, v in pairs], index=[k for k, _ in pairs], dtype=object)
     return s[s.map(s.value_counts()) >= least]
 
 
 def group_flow(f, g, least):
     s = _groups(f, g, least)
-    a = _s((f["clv"] * f["dval"])[s.index].T.groupby(s).sum().T, 20)
-    return a / _s(f["dval"][s.index].T.groupby(s).sum().T, 20)
+    a = _s((f["clv"] * f["dval"])[s.index].T.groupby(s.to_numpy()).sum().T, 20)
+    return a / _s(f["dval"][s.index].T.groupby(s.to_numpy()).sum().T, 20)
 
 
 def label(score, flow, rs1m, quadrant):
@@ -204,12 +214,12 @@ def group_rows(f, g, least, inst, mcap):
     """One row per theme / industry with the flow score, now and 5 sessions ago."""
     s = _groups(f, g, least)
     flow = group_flow(f, g, least)
-    ret = f["c"].pct_change(fill_method=None)[s.index].clip(-.2, .2).T.groupby(s).mean().T.fillna(0)
+    ret = f["c"].pct_change(fill_method=None)[s.index].clip(-.2, .2).T.groupby(s.to_numpy()).mean().T.fillna(0)
     lvl, n5 = (1 + ret).cumprod(), f["n5"]
     rel = lvl.div(n5 / n5.iloc[0], axis=0) * 100
     ratio = 100 + (rel / rel.rolling(50).mean() - 1) * 100
     mom = 100 + (ratio / ratio.shift(10) - 1) * 100
-    v = f["dval"][s.index].T.groupby(s).sum().T
+    v = f["dval"][s.index].T.groupby(s.to_numpy()).sum().T
     surge = _m(v, 10) / _m(v, 50).shift(10)
     r1 = (lvl.pct_change(21).sub(n5.pct_change(21), axis=0)) * 100
     r3 = (lvl.pct_change(63).sub(n5.pct_change(63), axis=0)) * 100
@@ -412,13 +422,16 @@ def record(f, ideas, path, jload, jsave):
     return {"stats": s, "rows": sorted(logd, key=lambda e: e["d"], reverse=True)[:150]}
 
 
-# ---------------------------------------------------------------- one call from the collector
-def compute(T, n5, theme, basic, inst, names, mcap, hold):
-    f = measures(T, n5, theme)
-    last = {k: f[k].iloc[-1] for k in ("c", "dflow", "udr", "surge", "rs", "m1", "m3", "val", "signs", "ok", "uptrend", "newtrend", "BO", "GR", "score",
-                                       "top", "bot", "len", "vr", "trank", "d50", "d200", "atr")}
+def _last(f):
+    return {k: f[k].iloc[-1] for k in ("c", "dflow", "udr", "surge", "rs", "m1", "m3", "val", "signs", "ok", "uptrend", "newtrend", "BO", "GR", "score",
+                                 "top", "bot", "len", "vr", "trank", "d50", "d200", "atr")}
+
+
+def stock_rows(f, last, theme, basic, inst, names, mcap, hold, only=None):
     stocks = []
     for s in f["c"].columns[last["ok"].fillna(False).to_numpy(dtype=bool)]:
+        if only is not None and s not in only:
+            continue
         i, h = inst.get(s), hold.get(s) or {}
         dl = last["dflow"][s]
         # accumulation score: delivery flow 40, up / down delivery 25, delivery surge 15, institutions' deals 20
@@ -431,6 +444,107 @@ def compute(T, n5, theme, basic, inst, names, mcap, hold):
                        "inst": i["net"] if i else None, "by": i["by"] if i else None, "fii": h.get("fii_chg"), "dii": h.get("dii_chg"), "m1": _r(last["m1"][s] * 100, 1), "m3": _r(last["m3"][s] * 100, 1),
                        "rs": round(last["rs"][s] * 100) if last["rs"][s] == last["rs"][s] else None, "close": _r(last["c"][s]), "mcap": round(mcap[s]) if mcap.get(s) else None,
                        "trend": "Uptrend" if last["uptrend"][s] else "New trend" if last["newtrend"][s] else "Below" if last["c"][s] < last["d200"][s] else "Mixed"})
+    return stocks
+
+
+# ---------------------------------------------------------------- emerging themes and unique companies
+def _here(name):
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), name), encoding="utf-8") as fh:
+        return list(csv.DictReader(fh))
+
+
+def extra_prices(n, syms, days, folder, jload, jsave, minutes=9):
+    """Daily NSE prices of listed stocks Sector Strength does not hold, one small file per month."""
+    os.makedirs(folder, exist_ok=True)
+    meta_path = os.path.join(folder, "meta.json")
+    meta = jload(meta_path, {"syms": [], "days": []})
+    path = lambda m: os.path.join(folder, m + ".csv")  # noqa: E731
+    if set(syms) - set(meta["syms"]):           # a stock was added to the lists: read the history again
+        meta = {"syms": sorted(syms), "days": []}
+    new, t0 = [], time.time()
+    for d in sorted(set(days) - set(meta["days"]), reverse=True):
+        if time.time() - t0 > minutes * 60:
+            log.info("extra prices: time is up, the rest follows next evening")
+            break
+        try:
+            b = _bhav_day(n, date.fromisoformat(d))
+        except RuntimeError as e:
+            log.warning("extra prices %s: %s", d, e)
+            continue
+        if b is not None:
+            new.append(b[b.symbol.isin(syms)])
+        meta["days"].append(d)
+    if new:
+        new = pd.concat(new)
+        for m, x in new.groupby(new.date.str[:7]):
+            if os.path.exists(path(m)):
+                x = pd.concat([pd.read_csv(path(m)), x]).drop_duplicates(["date", "symbol"], keep="last")
+            x.sort_values(["symbol", "date"]).to_csv(path(m), index=False)
+    first = min(days)[:7]
+    for fn in os.listdir(folder):               # drop months no longer needed
+        if fn.endswith(".csv") and fn[:7] < first:
+            os.remove(os.path.join(folder, fn))
+    meta["days"] = sorted(set(meta["days"]) & set(days))
+    jsave(meta_path, meta)
+    files = [path(m) for m in sorted({d[:7] for d in days}) if os.path.exists(path(m))]
+    return pd.concat([pd.read_csv(x) for x in files]) if files else None
+
+
+def entering(themes, data_dir, as_of, mcap, jload):
+    """Companies outside a theme's list whose recent filings use its words: {theme: [{s, d, t}]}, newest first."""
+    pats = [(t["theme"], re.compile(t["keywords"], re.I), set(t["symbols"].split())) for t in themes]
+    out = {t["theme"]: {} for t in themes}
+    for k in range(NEW_DAYS):
+        d = (as_of - timedelta(days=k)).isoformat()
+        for a in (jload(os.path.join(data_dir, "days", d + ".json"), {}) or {}).get("announcements") or []:
+            txt = re.sub(r"\s+", " ", html.unescape(a.get("text") or "")).strip()
+            txt = re.sub(r"^.{0,90}?has (?:informed|submitted to) the Exchange,?\s*(?:that|about|regarding|of)?\s*", "", txt)   # the company's own name is not news
+            if not txt or NOT_NEWS.search(txt) or (mcap.get(a["sym"]) or 0) < 500:
+                continue
+            for name, rx, core in pats:
+                m = rx.search(txt)
+                if m and a["sym"] not in core and a["sym"] not in out[name]:
+                    q = max(0, m.start() - 90)
+                    out[name][a["sym"]] = {"s": a["sym"], "d": d, "t": ("…" if q else "") + txt[q:m.end() + 70]}
+    return {k: list(v.values())[:6] for k, v in out.items()}
+
+
+def emerging(n, T, n5, f, data_dir, cache_dir, jload, jsave, own_ca, theme, basic, inst, names, mcap, hold):
+    """(theme rows, rows of the extra stocks, {symbol: its emerging themes}, {symbol: what makes it unique})"""
+    lst, uniq = _here("emerging.csv"), {r["symbol"]: r["why"] for r in _here("unique.csv")}
+    pairs = [(s, t["theme"]) for t in lst for s in t["symbols"].split()]
+    want, core = {s for s, _ in pairs} | set(uniq), T["close"].columns
+    T2 = {k: v.reindex(columns=[c for c in core if c in want]) for k, v in T.items()}
+    extra = sorted(want - set(core))
+    raw = extra_prices(n, extra, [str(d.date()) for d in T["close"].index[-300:]], os.path.join(cache_dir, "mf_extra"), jload, jsave) if extra else None
+    if raw is not None and len(raw):
+        raw["date"] = pd.to_datetime(raw["date"])
+        X = {c: raw.pivot_table(index="date", columns="symbol", values=c, aggfunc="last").reindex(index=T["close"].index, columns=sorted(set(raw.symbol))) for c in COLS[2:]}
+        adjust(X, pd.DataFrame([(s, x, 1 / r) for s, v in own_ca.items() if s in extra for x, r in v], columns=["symbol", "ex_date", "factor"]))
+        T2 = {k: pd.concat([T2[k], X[k]], axis=1) for k in T2}
+    f2 = measures(T2, n5, {c: "all" for c in T2["close"].columns})
+    rows = group_rows(f2, pairs, MIN_EM, inst, mcap)
+    ent = entering(lst, data_dir, T["close"].index[-1].date(), mcap, jload)
+    for r in rows:
+        r["also"] = ent.get(r["name"], [])
+    more = stock_rows(f2, _last(f2), theme, basic, inst, names, mcap, hold, only=set(extra))
+    mom = lambda C: (.4 * C.iloc[-1] / C.iloc[-64] + .6 * C.iloc[-1] / C.iloc[-127])  # noqa: E731  same blend as `rs`
+    base = np.sort((mom(f["c"])).dropna().to_numpy())
+    own = mom(f2["c"])
+    for x in more:                              # strength against the main list, not against the few extras
+        v = own[x["sym"]]
+        x["rs"] = round(100 * float(np.searchsorted(base, v)) / len(base)) if v == v else None
+    tags = {}
+    for s, t in pairs:
+        tags.setdefault(s, []).append(t)
+    return rows, more, tags, uniq
+
+
+# ---------------------------------------------------------------- one call from the collector
+def compute(T, n5, theme, basic, inst, names, mcap, hold):
+    f = measures(T, n5, theme)
+    last = _last(f)
+    stocks = stock_rows(f, last, theme, basic, inst, names, mcap, hold)
     stocks.sort(key=lambda x: -x["acc"])
     by = {x["sym"]: x for x in stocks}
     ideas = []
@@ -476,6 +590,21 @@ def build(n, data_dir, cache_dir, jload, jsave, last: date, names, mcap, hold, f
     as_of = T["close"].index[-1].date()
     inst = inst_net(jload(os.path.join(data_dir, "inst_deals.json"), None), as_of)
     f, stocks, ideas = compute(T, n5, theme, basic, inst, names, mcap, hold)
+    own_ca = (jload(os.path.join(data_dir, "corp_actions.json"), {}) or {}).get("a") or {}
+    em, tags, uniq = [], {}, {}
+    try:
+        em, more, tags, uniq = emerging(n, T, n5, f, data_dir, cache_dir, jload, jsave, own_ca,
+                                        {**{s: industry.theme_of(v, None, lookup) for s, v in info.items()}, **theme},
+                                        {**{s: v.get("basic") for s, v in info.items()}, **basic}, inst, names, mcap, hold)
+        stocks = sorted(stocks + more, key=lambda x: -x["acc"])
+    except Exception as e:  # noqa: BLE001      the rest of the tab must not depend on this part
+        log.exception("emerging themes failed")
+        print(f"::warning title=Emerging themes::{type(e).__name__}: {e}"[:300])
+    for x in stocks + ideas:
+        if x["sym"] in tags:
+            x["em"] = tags[x["sym"]]
+        if x["sym"] in uniq:
+            x["u"] = uniq[x["sym"]]
     rec = record(f, ideas, os.path.join(cache_dir, "moneyflow_log.json"), jload, jsave)
     cash = [(d, (v.get("cash") or {})) for d, v in sorted(flows.items()) if v.get("cash") and d <= as_of.isoformat()]
 
@@ -483,7 +612,7 @@ def build(n, data_dir, cache_dir, jload, jsave, last: date, names, mcap, hold, f
         v = [x[who]["net"] if isinstance(x.get(who), dict) else x.get(who) for _, x in cash[-k:]]
         v = [y for y in v if y is not None]
         return round(sum(v)) if v else None
-    out = {"as_of": as_of.isoformat(), "stocks_scanned": len(stocks), "themes": group_rows(f, theme, MIN_THEME, inst, mcap),
+    out = {"as_of": as_of.isoformat(), "stocks_scanned": len(stocks), "themes": group_rows(f, theme, MIN_THEME, inst, mcap), "emerging": em,
            "industries": group_rows(f, basic, MIN_IND, inst, mcap), "stocks": stocks, "ideas": ideas, "record": rec,
            "fii": fii_sectors(n, os.path.join(cache_dir, "fii_sector.json"), jload, jsave),
            "cash": {"fii5": tot("fii", 5), "fii20": tot("fii", 20), "dii5": tot("dii", 5), "dii20": tot("dii", 20), "days": len(cash[-20:])},
@@ -493,5 +622,5 @@ def build(n, data_dir, cache_dir, jload, jsave, last: date, names, mcap, hold, f
         t = th.get(i["theme"])
         i["tlabel"], i["tscore"] = (t["flow"], t["score"]) if t else (None, None)
     jsave(os.path.join(data_dir, "moneyflow.json"), out)
-    print(f"::notice title=Money flow::{as_of}: {len(stocks)} stocks, {len(out['themes'])} themes, {len(ideas)} ideas, FII sector data to {(out['fii'] or {}).get('to')}")
+    print(f"::notice title=Money flow::{as_of}: {len(stocks)} stocks, {len(out['themes'])} themes, {len(em)} emerging, {len(ideas)} ideas, FII sector data to {(out['fii'] or {}).get('to')}")
     return out

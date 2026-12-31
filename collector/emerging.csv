@@ -1,0 +1,22 @@
+theme,keywords,symbols
+Cybersecurity,cyber ?-?security|vulnerability assessment|threat (?:detection|intelligence)|security operations cent,QUICKHEAL AURIONPRO ORIENTTECH ADSL SECMARK
+Semiconductors,semiconductor|\bOSAT\b|silicon carbide|chip design|\bVLSI\b|wafer,CGPOWER KAYNES MOSCHIP TATAELXSI CYIENT SASKEN RIR HIRECT
+Electronics manufacturing,electronics? manufactur|\bEMS (?:order|business|facility)|printed circuit|electronic components? manufactur,DIXON KAYNES SYRMA AVALON CYIENTDLM PGEL AMBER CENTUM DCXINDIA
+Data centres and AI,data ?-?cent(?:er|re)|supercomput|\bGPUs?\b|AI infrastructure|sovereign AI,NETWEB E2E ANANTRAJ AURIONPRO BBOX TECHNOE ORIENTTECH TATACOMM FRACTAL KIRLOSENG
+Drones and space,\bdrones?\b|unmanned|\bUAVs?\b|satellite|space (?:sector|launch|application|programme),IDEAFORGE ZENTEC PARAS MTARTECH ASTRAMICRO AVANTEL DATAPATTNS CENTUM NELCO UNIMECH
+Defence electronics,\bradars?\b|avionics|electronic warfare|missile|sonar,BEL DATAPATTNS ASTRAMICRO PARAS BDL APOLLO AVANTEL AXISCADES CENTUM DCXINDIA
+Shipbuilding,ship ?-?build|shipyard|warship,MAZDOCK COCHINSHIP GRSE SWANDEF MARINE
+EV and batteries,electric (?:vehicle|two|bus|scooter|mobility)|lithium|battery energy storage|\bBESS\b|battery (?:pack|cell|supply)|EV charg,ATHERENERG OLAELEC EXIDEIND ARE&M SONACOMS OLECTRA JBMA HBLENGINE NEOGEN HSCL HEGAM TATVA EXICOM SERVOTECH
+Solar equipment,solar (?:module|cell|wafer|glass|inverter|EPC)|photovoltaic|ingot,WAAREEENER PREMIERENE EMMVEE VIKRAMSOLR SAATVIKGL BORORENEW SWSOLAR WAAREERTL WEBELSOLAR INA
+Grid and transformers,\bHVDC\b|\bGIS\b|switchgear|substation,POWERINDIA GVT&D SIEMENS TARIL VOLTAMP CGPOWER KEC TRANSRAILL QPOWER SCHNEIDER INDOTECH SHILCTECH
+Smart meters,smart ?-?meter|advanced metering|\bAMISP?\b,GENUSPOWER HPL SALZERELEC ADANIENSOL
+Nuclear and green hydrogen,nuclear|hydrogen|electroly[sz]er,MTARTECH WALCHANNAG LT BHEL INOXINDIA THERMAX KIRLOSBROS PRAJIND
+Railway modernisation,\bKavach\b|rolling stock|wagons?\b|train collision|locomotive,TITAGARH JWL TEXRAIL KERNEX HBLENGINE RAILTEL RVNL BEML
+Robotics and precision engineering,robot|\bCNC\b|precision (?:component|engineer|machin)|industrial automation,JYOTICNC AZAD UNIMECH PTCIL SANSERA DYNAMATECH AEQUS MACPOWER HONAUT ABB
+Contract drug makers (CDMO),\bCDMO\b|\bCRDMO\b|\bCRAMS\b|contract (?:research|development)|peptide|\bADCs?\b,DIVISLAB SYNGENE LAURUSLABS COHANCE ANTHEM SAILIFE PPLPHARMA NEULANDLAB BLUEJET AKUMS AARTIPHARM
+Medical devices and diagnostics,medical device (?:manufact|plant|facility|approv)|\bstents?\b|diagnostic kit,POLYMED LALPATHLAB METROPOLIS VIJAYA THYROCARE LAXMIDENTL
+New-age internet,quick commerce|e-?commerce platform|dark stores?,ETERNAL SWIGGY NYKAA MEESHO LENSKART URBANCO FIRSTCRY CARTRADE IXIGO PWL
+Fintech and digital payments,\bUPI\b|payment aggregator|payment gateway|digital lending,PAYTM POLICYBZR GROWW PINELABS MOBIKWIK ZAGGLE CMSINFO
+Market infrastructure,commodity exchange|depository licen[cs]e,BSE MCX CDSL CAMS KFINTECH IEX
+Water and waste,water treatment|waste ?water|sewage|desalination|e-waste|recycling (?:plant|capacity|facility|unit),WABAG IONEXCHANG EIEL EMSLIMITED JASH GRAVITA GANECOS
+Critical minerals and advanced materials,rare earth|critical minerals?|titanium|graphite|carbon fibre,GRAPHITE HEGRAPHITE MIDHANI HINDCOPPER GMDCLTD PTCIL NMDC

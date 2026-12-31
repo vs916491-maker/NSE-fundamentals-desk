@@ -431,3 +431,5 @@ details.method ul { padding-left: 18px; }
 .mfban { margin-bottom: 10px; border-left: 4px solid var(--t-Rating); }
 #tab-flow .grid td .vtag { font-size: 11.5px; padding: 1px 8px; } #tab-flow h3 { margin-top: 24px; }
 @media (max-width: 760px) { .mfcols { grid-template-columns: 1fr; } .mftiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .mfideas { grid-template-columns: 1fr; } }
+
+.mfu { display: block; font-family: var(--sans); font-size: 12px; white-space: normal; max-width: 260px; }
