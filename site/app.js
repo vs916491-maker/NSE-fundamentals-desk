@@ -1528,7 +1528,7 @@ async function renderFlow() {
   const g = d[S.mfView];
   $("#mfNote").innerHTML = "<b>Money in</b> = ahead of the Nifty 500 and bought for delivery. <b>Early buying</b> = delivery buying has started, the price is not ahead yet. <b>Price only</b> = price is strong but delivery does not confirm. <b>Money out</b> = weak and sold. The number is the flow score (0–100), the arrow its change in a week.";
   const inn = g.filter((r) => r.flow === "Money in" || r.flow === "Early buying").slice(0, 8), out = g.filter((r) => r.flow === "Money out").sort((a, b) => a.score - b.score).slice(0, 8);
-  $("#mfCols").innerHTML = mfList("Money coming in", "in", inn, "buy", "No group has clear delivery buying now.") + mfList("Money leaving", "out", out, "sell", "No group shows clear selling now.");
+  $("#mfCols").innerHTML = mfList("Money coming in", "mfin", inn, "buy", "No group has clear delivery buying now.") + mfList("Money leaving", "mfout", out, "sell", "No group shows clear selling now.");
   $("#mfAllSum").textContent = `See all ${g.length} ${S.mfView} in a table (sortable)`;
   table($("#mfTable"), "mfg", MF_COLS, g, ["score", false]);
   // ideas

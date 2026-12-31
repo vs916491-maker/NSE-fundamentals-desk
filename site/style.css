@@ -416,7 +416,7 @@ details.method ul { padding-left: 18px; }
 .mftiles { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .mftile { cursor: default; } .mftile .l { white-space: normal; }
 .mfcols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 10px; }
-.mfcol { border-top: 4px solid var(--line); } .mfcol.in { border-top-color: var(--up); } .mfcol.out { border-top-color: var(--down); }
+.mfcol { border-top: 4px solid var(--line); } .mfcol.mfin { border-top-color: var(--up); } .mfcol.mfout { border-top-color: var(--down); }
 .mfcol h4 { margin: 0 0 4px; font-size: 16px; }
 .mfcol ul { list-style: none; margin: 0; padding: 0; } .mfcol li { padding: 8px 0; border-top: 1px solid var(--line); } .mfcol li:first-child { border-top: 0; }
 .mfline { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; } .mfline .vtag { font-size: 11.5px; padding: 1px 8px; }
