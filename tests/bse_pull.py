@@ -47,7 +47,7 @@ ds = [date(2019, 1, 1) + timedelta(k) for k in range((date(2026, 12, 31) - date(
 def go(ds):
     with ThreadPoolExecutor(4) as ex: return [x for x in ex.map(day, ds) if x is not None]
 r = go(ds); p = pd.concat(r); print("days", p.date.nunique(), "codes", p.code.nunique(), round(time.time() - T0), "s", flush=True)
-last = p.dropna(subset=["isin"]).drop_duplicates("code", keep="last").set_index("code").isin; p["isin"] = p["isin"].fillna(p.code.map(last))
+last = p.dropna(subset=["isin"]).drop_duplicates("code", keep="last").set_index("code")["isin"]; p["isin"] = p["isin"].fillna(p.code.map(last))
 p = p[~p["isin"].isin(isin)]; p["val"] = p.close * p.volume / 1e7
 k = p.groupby(["code", p.date.str[:4]]).val.median().groupby("code").max(); p = p[p.code.isin(set(k[k >= .5].index))].drop(columns=["val", "tv"])
 print("bse only kept", p.code.nunique(), len(p), p.grp.value_counts().head(12).to_dict())
