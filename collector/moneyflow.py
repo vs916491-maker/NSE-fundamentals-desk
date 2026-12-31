@@ -21,8 +21,9 @@ known stocks (a stock can be in several); companies outside the list whose filin
 price history from NSE (cache/mf_extra/), kept out of the 23 themes, the strength ranks and the ideas.
 The two short lists at the top (31 Dec 2026, "too messy, useless to trade or build the investment idea"):
   surge   first list since "they are already run up": a day of +5% or more on 3x volume and 2x delivery, closing strong, within
-          10% of the 1-year high, in a stock up no more than 30% in 6 months and 15% in 3 months before that day; market
-          above its 200-day average. Trade it only while market breadth is above G_BREADTH. Out on a 5 ATR trailing stop or after 60 sessions. The next list is now in the detail part.
+          10% of the 1-year high, in a stock up no more than 30% in 6 months and 15% in 3 months before that day. Every
+          NSE company (allmarket.py), no Nifty 500 rule (his request, 1 Jan 2027). Shown only while it holds its gain or has
+          bounced on volume from support. Out on a 6 ATR trailing stop or after 120 sessions.
   strong  up to 8 stocks, the strongest uptrend of each theme within 10% of its 1-year high, no new ones while the
           Nifty 500 is below its 200-day average (both taken from the US Top 5 review, 31 Dec 2026), bought at the next open and held until a close under a
           6 ATR trailing stop; a sold stock is replaced the same evening. Same code in the live job and the backtest.
@@ -68,9 +69,10 @@ SLOTS, S_RS, S_TRAIL, S_NEAR = 8, 0.80, 6.0, 0.10     # strong list; S_NEAR = wi
 INV_DLV, INV_MAX = 0.05, 8              # invest list
 # fresh surge list (tests/setup_research.py): a strong day on heavy volume in a stock that has not run up yet
 G_DAY, G_VOL, G_DLV, G_CLV, G_R6, G_R3, G_NEAR, G_GAP = .05, 3.0, 2.0, .3, .30, .15, .10, .08
-G_TRAIL, G_DAYS, G_SHOW = 5.0, 60, 10   # exit: 5 ATR trailing stop or 60 sessions; G_SHOW = sessions a signal stays in the main list
-G_LIVE = "2026-12-31"
-G_BREADTH = 70                          # market light: green when more than 70% of traded stocks are above their 200-day average
+G_TRAIL, G_DAYS = 6.0, 120              # exit: 6 ATR trailing stop or 120 sessions
+G_HOLD, G_BACK, G_RECENT = 10, 30, 3    # "holding" up to 10 sessions after the surge; bounces up to 30 sessions after it, seen in the last 3
+G_PULL, G_UP, G_BVOL, G_TOUCH = .05, .02, 1.5, .02      # bounce: 5%+ off the high, then +2% on 1.5x volume within 2% of support
+G_LOW, G_HIGH = 50, 70                  # breadth (% of traded stocks above their 200-day average): the zone between is the poor one
 QV = {"Leading": 1, "Improving": 0.65, "Weakening": 0.35, "Lagging": 0}
 COLS = ["date", "symbol", "open", "high", "low", "close", "volume", "deliv_pct"]
 
@@ -638,34 +640,50 @@ def strong_list(f, stocks, path, jload, jsave):
 
 def surge_signals(f):
     """Days x stocks, True on a fresh surge. Uses that day's close and earlier only."""
-    C, H, L = f["c"], f["h"], f["l"]
-    V = f["vol"]
+    C, V = f["c"], f["vol"]
     day = C.pct_change(fill_method=None)
     r6, r3 = C.pct_change(126, fill_method=None).shift(), f["m3"].shift()      # before the surge day
     vr, dr = V / _m(V, 50).shift(), f["dv"] / _m(f["dv"], 50).shift()
-    mk = (f["n5"] > f["n5"].rolling(200).mean()).to_numpy()[:, None]
     liquid = (f["val"] >= MIN_VALUE_CR) & (C >= MIN_PRICE)
     sig = liquid & (day >= G_DAY) & (vr >= G_VOL) & (dr >= G_DLV) & (f["clv"] >= G_CLV) & (C > f["d200"]) & (r6 <= G_R6) & (r3 <= G_R3) \
-        & (C >= (1 - G_NEAR) * H.rolling(252, min_periods=200).max())
-    return sig & np.broadcast_to(mk, sig.shape), {"day": day, "vr": vr, "r6": r6}
+        & (C >= (1 - G_NEAR) * f["h"].rolling(252, min_periods=200).max())
+    return sig, {"day": day, "vr": vr, "r6": r6}
 
 
-def surge_list(f, stocks, deals, back=250):
-    """Every signal of the last `back` sessions followed with the live exit rule."""
+def surge_list(f, names, ind, deals, n5, back=250):
+    """Every signal of the last `back` sessions followed with the live exit rule, and what each recent one is doing now:
+    new, holding (above its surge-day close), bounce (back up on volume from a moving average or the surge level), pullback, failed."""
     sig, x = surge_signals(f)
-    ix, by = f["c"].index, {s["sym"]: s for s in stocks}
-    o, c, a, n5, S = f["o"].to_numpy(), f["c"].to_numpy(), f["atr"].to_numpy(), f["n5"].to_numpy(), sig.fillna(False).to_numpy(dtype=bool)
-    end, rows, until = len(ix) - 1, [], {}
-    for i in range(max(0, end - back), end + 1):
+    ix, cols = f["c"].index, f["c"].columns
+    o, c, h, l, a = (f[k].to_numpy() for k in ("o", "c", "h", "l", "atr"))
+    n5 = n5.reindex(ix).ffill().to_numpy()
+    day, vr, r6, clv = x["day"].to_numpy(), x["vr"].to_numpy(), x["r6"].to_numpy(), f["clv"].to_numpy()
+    e20, e50 = (f["c"].ewm(span=k, min_periods=k).mean().to_numpy() for k in (20, 50))
+    S, end, rows, until = sig.fillna(False).to_numpy(dtype=bool), len(ix) - 1, [], {}
+
+    def bounce(i, j):
+        """Latest bounce day in the last few sessions, with the support it came from."""
+        for q in range(end, max(i + 1, end - G_RECENT), -1):
+            if not (day[q][j] >= G_UP and vr[q][j] >= G_BVOL and clv[q][j] >= G_CLV and c[q][j] > o[q][j] and c[q][j] >= c[i - 1][j]):
+                continue
+            low = np.nanmin(l[max(i + 1, q - 2):q + 1, j])
+            if low / np.nanmax(h[i:q, j]) - 1 > -G_PULL:
+                continue
+            for name, lv in (("50-day average", e50[q][j]), ("20-day average", e20[q][j]), ("surge level", c[i][j]), ("surge level", l[i][j])):
+                if low <= lv * (1 + G_TOUCH) and c[q][j] >= lv * .99:
+                    return q, name
+        return None
+
+    for i in range(max(1, end - back), end + 1):
         for j in np.where(S[i])[0]:
             if until.get(j, -1) >= i:               # already held
                 continue
-            s = f["c"].columns[j]
-            e = {"sym": s, "d": str(ix[i].date()), "age": end - i, "move": _r(x["day"][s].iloc[i] * 100, 1), "vol": _r(x["vr"][s].iloc[i], 1),
-                 "before": _r(x["r6"][s].iloc[i] * 100, 0), "name": by.get(s, {}).get("name"), "ind": by.get(s, {}).get("ind") or f["theme"].get(s)}
+            s = cols[j]
+            e = {"sym": s, "d": str(ix[i].date()), "age": end - i, "move": _r(day[i][j] * 100, 1), "vol": _r(vr[i][j], 1), "before": _r(r6[i][j] * 100, 0),
+                 "name": names.get(s), "ind": ind.get(s)}
             if i == end:
                 px = float(c[i][j])
-                rows.append({**e, "st": "new", "entry": round(px, 2), "now": round(px, 2), "stop": round(px - G_TRAIL * float(a[i][j]), 2), "ret": 0.0, "days": 0})
+                rows.append({**e, "st": "open", "do": "new", "entry": round(px, 2), "now": round(px, 2), "stop": round(px - G_TRAIL * float(a[i][j]), 2), "ret": 0.0, "days": 0})
                 continue
             if not np.isfinite(o[i + 1][j]) or o[i + 1][j] > c[i][j] * (1 + G_GAP):
                 continue                            # did not trade, or opened too far above
@@ -679,27 +697,33 @@ def surge_list(f, stocks, deals, back=250):
                         st = "exit"
                         break
             until[j] = q
-            why = None if st == "open" else "stop" if last < stop else "60 sessions"
             if st == "exit" and q < end:
                 st, q = "closed", q + 1
                 last = float(o[q][j]) if np.isfinite(o[q][j]) else last
-            rows.append({**e, "st": st, "entry": round(ent, 2), "now": round(last, 2), "stop": round(stop, 2), "days": int(q - i), "why": why, "x": str(ix[q].date()) if st == "closed" else None,
-                         "ret": round((last / ent - 1) * 100 - (COST if st == "closed" else 0), 1), "vs": round((last / ent - n5[q] / n5[i]) * 100, 1)})
+            r = {**e, "st": st, "entry": round(ent, 2), "now": round(last, 2), "stop": round(stop, 2), "days": int(q - i), "x": str(ix[q].date()) if st == "closed" else None,
+                 "ret": round((last / ent - 1) * 100 - (COST if st == "closed" else 0), 1), "vs": round((last / ent - n5[q] / n5[i]) * 100, 1)}
+            if st == "open" and end - i <= G_BACK and np.isfinite(c[end][j]):
+                b = bounce(i, j)
+                r["do"] = "bounce" if b else "holding" if c[end][j] >= c[i][j] and end - i <= G_HOLD else "failed" if c[end][j] < c[i - 1][j] else "running" if c[end][j] >= c[i][j] else "pullback"
+                if b:
+                    r["from"], r["bd"], r["bvol"] = b[1], str(ix[b[0]].date()), _r(vr[b[0]][j], 1)
+                if r["do"] in ("bounce", "holding"):        # bought now: its own stop, as in the test
+                    r["stop"] = round(max(stop, last - G_TRAIL * float(a[end][j])), 2)
+            rows.append(r)
     for r in rows:
         r["dii"], r["fii"] = deals.get(r["sym"], (None, None))
-    done = [r for r in rows if r["st"] == "closed"]
-    stat = lambda v: {"n": len(v), "win": round(100 * sum(r["ret"] > 0 for r in v) / len(v)), "ret": round(sum(r["ret"] for r in v) / len(v), 1),  # noqa: E731
-                      "vs": round(sum(r["vs"] for r in v) / len(v), 1)} if v else {"n": 0}
-    rows.sort(key=lambda r: (r["age"], -(r["vol"] or 0)))
     liq = (f["val"] >= MIN_VALUE_CR) & (f["c"] >= MIN_PRICE) & f["d200"].notna()
     br = 100 * ((f["c"] > f["d200"]) & liq).sum(axis=1) / liq.sum(axis=1)
-    for r in rows:
-        r["green"] = bool(br.iloc[end - r["age"]] > G_BREADTH)
-    held = [r for r in rows if r["st"] != "new"]
-    return {"breadth": round(float(br.iloc[-1])), "breadth_1m": round(float(br.iloc[-22])), "green": bool(br.iloc[-1] > G_BREADTH), "was_green": bool(br.iloc[-2] > G_BREADTH), "limit": G_BREADTH,
-            "index_ok": bool(f["n5"].iloc[-1] > f["n5"].tail(200).mean()), "fresh": [r for r in rows if r["st"] == "new" or (r["st"] in ("open", "exit") and r["age"] <= G_SHOW)],
-            "older": [r for r in rows if r["st"] in ("open", "exit") and r["age"] > G_SHOW], "closed": sorted(done, key=lambda r: r["x"], reverse=True)[:60],
-            "year": stat(held), "live": stat([r for r in done if r["d"] >= G_LIVE])}
+    zone = lambda v: "high" if v > G_HIGH else "low" if v <= G_LOW else "mid"  # noqa: E731
+    order = {"new": 0, "bounce": 1, "holding": 2}
+    rows.sort(key=lambda r: (r["age"], -(r["vol"] or 0)))
+    seen = [r for r in rows if r["days"] > 0]
+    buy = sorted((r for r in rows if r.get("do") in order), key=lambda r: (order[r["do"]], r["age"]))
+    return {"breadth": round(float(br.iloc[-1])), "breadth_1m": round(float(br.iloc[-22])), "zone": zone(br.iloc[-1]), "was": zone(br.iloc[-2]), "scanned": int(liq.iloc[-1].sum()),
+            "buy": buy, "wait": [r for r in rows if r.get("do") == "pullback"], "failed": [r for r in rows if r.get("do") == "failed"],
+            "exit": [r for r in rows if r["st"] == "exit"], "older": [r for r in rows if r["st"] == "open" and r.get("do") in (None, "running")],
+            "closed": sorted((r for r in rows if r["st"] == "closed"), key=lambda r: r["x"], reverse=True)[:60],
+            "year": {"n": len(seen), "win": round(100 * sum(r["ret"] > 0 for r in seen) / len(seen)), "ret": round(sum(r["ret"] for r in seen) / len(seen), 1)} if seen else {"n": 0}}
 
 
 def deal_sides(j, as_of: date, days=90):
@@ -828,7 +852,18 @@ def build(n, data_dir, cache_dir, jload, jsave, last: date, names, mcap, hold, f
     old, inv = jload(path, {}) or {}, jload(os.path.join(data_dir, "ideas.json"), None)
     out["strong"] = strong_list(f, stocks, os.path.join(cache_dir, "strong_log.json"), jload, jsave)
     out["invest"] = invest_list(inv, stocks)
-    out["surge"] = surge_list(f, stocks, deal_sides(jload(os.path.join(data_dir, "inst_deals.json"), None), as_of))
+    try:                                        # every NSE-listed company; the ~750 stocks above if that fails
+        import allmarket
+        T2, full = allmarket.load(n, as_of, own_ca)
+        f2 = measures(T2, n5.reindex(T2["close"].index).ffill(), {s: "all" for s in T2["close"].columns})
+        if f2["c"].index[-1].date() != as_of:
+            raise RuntimeError(f"all-market prices end on {f2['c'].index[-1].date()}")
+    except Exception as e:  # noqa: BLE001
+        log.exception("all-market scan failed")
+        print(f"::warning title=Surge scan::only the ~750 main stocks were scanned: {type(e).__name__}: {e}"[:300])
+        f2, full = f, {}
+    out["surge"] = surge_list(f2, {**full, **{k: v for k, v in names.items() if v}}, {s: v.get("basic") for s, v in info.items()},
+                              deal_sides(jload(os.path.join(data_dir, "inst_deals.json"), None), as_of), n5)
     before = old.get("invest_prev") if old.get("as_of") == out["as_of"] else [x["sym"] for x in old["invest"]] if "invest" in old else None
     out["invest_prev"] = before
     for x in out["invest"]:
@@ -839,5 +874,5 @@ def build(n, data_dir, cache_dir, jload, jsave, last: date, names, mcap, hold, f
         t = th.get(i["theme"])
         i["tlabel"], i["tscore"] = (t["flow"], t["score"]) if t else (None, None)
     jsave(path, out)
-    print(f"::notice title=Money flow::{as_of}: {len(stocks)} stocks, {len(out['themes'])} themes, {len(em)} emerging, {len(out['surge']['fresh'])} fresh surges, {len(out['strong']['rows'])} strong, {len(out['invest'])} invest, {len(ideas)} short-term setups, FII sector data to {(out['fii'] or {}).get('to')}")
+    print(f"::notice title=Money flow::{as_of}: {len(stocks)} stocks, {len(out['themes'])} themes, {len(em)} emerging, surge scan of {out['surge']['scanned']}: {len(out['surge']['buy'])} to buy, {len(out['surge']['wait'])} waiting, {len(out['strong']['rows'])} strong, {len(out['invest'])} invest, {len(ideas)} short-term setups, FII sector data to {(out['fii'] or {}).get('to')}")
     return out

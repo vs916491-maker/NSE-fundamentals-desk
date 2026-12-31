@@ -1510,27 +1510,37 @@ const MF_INV = [
   { key: "dflow", label: "Delivery flow", f: (r) => mfFlow(r.dflow) },
   { key: "mcap", label: "MCap ₹cr", f: (r) => cr(r.mcap) },
 ];
+const MF_DO = { new: ["vb1", "New surge"], bounce: ["vb2", "Bounce"], holding: ["vb1", "Holding gain"] };
 const MF_SURGE = [
   { key: "sym", label: "Stock", l: 1, f: (r) => `${symLink(r.sym)}<span class="name">${esc(r.ind || r.name || "")}</span>`, sv: (r) => r.sym },
-  { key: "age", label: "Surge day", l: 1, f: (r) => `${esc(shortDate(r.d).replace(/ \d{4}$/, ""))} <span class="vtag ${r.st === "new" ? "vb1" : r.st === "exit" ? "vr2" : "vn"}">${r.st === "new" ? "New" : r.st === "exit" ? "Exit" : "Open"}</span>` },
-  { key: "entry", label: "Entry ₹", f: (r) => (r.st === "new" ? "~" : "") + inr(r.entry, 2) },
+  { key: "do", label: "Setup", l: 1, sv: (r) => ({ new: 3, bounce: 2, holding: 1 }[r.do] || 0) * 100 - r.age, f: (r) => `<span class="vtag ${MF_DO[r.do][0]}">${MF_DO[r.do][1]}</span>${r.from ? `<span class="name">from ${esc(r.from)}, ${inr(r.bvol, 1)}× volume</span>` : ""}` },
+  { key: "now", label: "Price ₹", f: (r) => inr(r.now, 2) },
   { key: "stop", label: "Stop ₹", f: (r) => `<span class="down">${inr(r.stop, 2)}</span>` },
-  { key: "ret", label: "Since entry", f: (r) => r.st === "new" ? '<span class="dim">–</span>' : pct(r.ret) },
-  { key: "move", label: "Surge", f: (r) => pct(r.move) },
+  { key: "risk", label: "Fall to stop", sv: (r) => 1 - r.stop / r.now, f: (r) => `${inr((1 - r.stop / r.now) * 100)}%` },
+  { key: "age", label: "Surge day", l: 1, f: (r) => esc(shortDate(r.d).replace(/ \d{4}$/, "")) },
+  { key: "move", label: "Rise that day", f: (r) => pct(r.move) },
   { key: "vol", label: "Volume", f: (r) => `${inr(r.vol, 1)}×` },
   { key: "before", label: "6m before", f: (r) => pct(r.before) },
-  { key: "dii", label: "MF/DII deals ₹cr", f: (r) => mfInst(r.dii) },
-  { key: "fii", label: "FII deals ₹cr", f: (r) => mfInst(r.fii) },
+  { key: "ret", label: "Since surge", f: (r) => r.do === "new" ? '<span class="dim">–</span>' : pct(r.ret) },
+  { key: "dii", label: "MF · FII deals ₹cr", f: (r) => r.dii || r.fii ? `${mfInst(r.dii)} · ${mfInst(r.fii)}` : '<span class="dim">–</span>' },
 ];
+const MF_ZONE = {
+  high: ["r-Green", "up", "GOOD ZONE: strong market", "Most stocks are in an uptrend, the best time for surges."],
+  low: ["r-Green", "up", "GOOD ZONE, but be selective", "Few stocks are in an uptrend, so a surge now stands out. These did well in the test."],
+  mid: ["r-Red", "down", "BE CAREFUL: poor zone", "Between 50% and 70% surges mostly failed in the test."],
+};
 function mfSurge(d) {
-  const s = d.surge; if (!s) { $("#mfLight").innerHTML = ""; return; }
-  $("#mfLight").innerHTML = `<div class="regime mflight ${s.green ? "r-Green" : "r-Red"}"><b class="${s.green ? "up" : "down"}">${s.green ? "GREEN: trade the surges" : "WAIT: not a market for new trades"}</b>
-    ${s.breadth}% of stocks are above their 200-day average (${s.breadth_1m}% a month ago); green needs more than ${s.limit}%. <span class="dim">Tested 2019 to 2026: surges bought in green made about +8.6% each. Bought outside green they about broke even.</span></div>`;
-  table($("#mfSurge"), "mfg1", MF_SURGE, s.fresh, ["age", true]);
-  const list = (l) => l.map((r) => `<span class="sym" data-sym="${esc(r.sym)}">${esc(r.sym)}</span> ${pct(r.ret)}`).join(" · ");
-  $("#mfSurgeNote").innerHTML = `<p class="note">${s.green ? "" : "<b>Watch only while the light says wait.</b> "}Signals of the last 10 sessions. Leave after a close below the stop or 60 sessions. Deals = net bulk/block buying in about 90 days: buying by mutual funds and insurers looked helpful in the test (few cases), foreign buying alone did not.</p>
-    <p class="note"><b>Tested on every NSE stock, 2019 to 2026, delisted ones included:</b> 1,815 surges, about +5% each after costs, just under half won. Traded only in green, 10 at a time: about 18% a year, worst fall 21%, against 13% and 38% for the Nifty 500. <b>2025 and 2026 lost money</b>, with no green light since October 2024.${s.year.n ? ` Last 12 months on this list: ${s.year.n} surges, average ${s.year.ret > 0 ? "+" : ""}${s.year.ret}%.` : ""}</p>
-    ${s.older.length || s.closed.length ? `<details class="more"><summary>Older surges: ${s.older.length} open, ${s.closed.length} recently closed</summary><p class="note"><b>Open:</b> ${list(s.older) || "none"}</p><p class="note"><b>Closed:</b> ${list(s.closed) || "none"}</p></details>` : ""}`;
+  const s = d.surge; if (!s || !s.zone) { $("#mfLight").innerHTML = ""; return; }
+  const z = MF_ZONE[s.zone];
+  $("#mfLight").innerHTML = `<div class="regime mflight ${z[0]}"><b class="${z[1]}">${z[2]}</b>${s.breadth}% of traded stocks are above their 200-day average (${s.breadth_1m}% a month ago). ${z[3]}
+    <span class="dim">Average result per trade, 2019 to 2026: above 70% +11%, 50% or below +12%, in between about 0%.</span></div>`;
+  table($("#mfSurge"), "mfg2", MF_SURGE, s.buy, ["do", false]);
+  const list = (l, v) => l.map((r) => `<span class="sym" data-sym="${esc(r.sym)}">${esc(r.sym)}</span>${v ? " " + pct(r.ret) : ""}`).join(" · ") || "none";
+  $("#mfSurgeNote").innerHTML = `<p class="note">${s.scanned} NSE companies trading ₹5 cr+ a day were scanned. <b>Holding gain</b> = still above its surge-day close. <b>Bounce</b> = fell 5% or more to a moving average or the surge level, then rose 2%+ on 1.5× volume. Leave after a close below the stop.</p>
+    <p class="note"><b>Watch for a bounce (${s.wait.length}):</b> ${list(s.wait)}</p>
+    ${s.exit.length ? `<p class="note"><b class="down">Exit today:</b> ${list(s.exit, 1)}</p>` : ""}
+    <p class="note"><b>Tested on every NSE stock since 2019, delisted ones included:</b> 1,931 surges, about +8% each after costs, held 6 months at most, but <b>only 48% won</b>: a few big winners made the profit. Last 12 months: ${s.year.n} surges, ${s.year.win}% won, average ${s.year.ret > 0 ? "+" : ""}${s.year.ret}%.</p>
+    <details class="more"><summary>Failed, older and closed surges</summary><p class="note"><b>Failed (gave back the whole surge):</b> ${list(s.failed, 1)}</p><p class="note"><b>Older, still open:</b> ${list(s.older, 1)}</p><p class="note"><b>Recently closed:</b> ${list(s.closed, 1)}</p></details>`;
 }
 function mfShort(d) {
   mfSurge(d);

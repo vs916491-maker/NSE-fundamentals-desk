@@ -39,6 +39,12 @@ jobs:
           cache: pip
           cache-dependency-path: requirements.txt
       - run: pip install -r requirements.txt
+      # daily NSE files for the all-company surge scan (collector/allmarket.py); rebuilt from NSE if missing
+      - uses: actions/cache@v4
+        with:
+          path: .pxcache
+          key: pxcache-${{ github.run_id }}
+          restore-keys: pxcache-
 
       - name: Work out arguments
         id: args

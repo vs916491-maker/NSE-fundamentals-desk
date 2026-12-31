@@ -130,10 +130,10 @@ def alltr(s,tr=5.,mx=60,delay=0,cost=.5):
     out.append((ix[i],C.columns[j],px/e-1-cost/100,px/e-n5[z]/n5[k-1],q-k,(e-(e-tr*a[k-1][j]))/e));lastx[j]=q
   return pd.DataFrame(out,columns=['d','s','r','v','n','risk'])
 
-t=alltr(SURGE);b=((C>f['d200'])&ok).sum(1)/ok.sum(1);t['green']=t.d.map(b>.7)
+SURGE=nr&(d1>=.05)&vol3&(f['clv']>=.3)&up&near10          # 1 Jan 2027: no Nifty 500 rule
+t=alltr(SURGE,6.,120);b=((C>f['d200'])&ok).sum(1)/ok.sum(1);t['b']=t.d.map(b)
 print(n5y('2019-01-01','2026-12-31'))
 for nm,g in(('2019-22',t[t.d<'2023']),('2023-26',t[t.d>='2023'])):
-  for k,z in(('all',g),('green',g[g.green]),('not green',g[~g.green])):print(nm,k,len(z),'average %.1f%% win %.0f%%'%(100*z.r.mean(),100*(z.r>0).mean()))
+  for k,z in(('all',g),('<=50',g[g.b<=.5]),('50-70',g[(g.b>.5)&(g.b<=.7)]),('>70',g[g.b>.7])):print(nm,k,len(z),'average %.1f%% win %.0f%%'%(100*z.r.mean(),100*(z.r>0).mean()))
 print((100*t.groupby(t.d.dt.year).r.mean()).round(1).to_dict())
-W=pd.DataFrame(np.broadcast_to((b>.7).to_numpy()[:,None],C.shape),ix,C.columns)
-for k,s in(('all',SURGE),('green only',SURGE&W)):print('10 slots,',k,fm(port(s,f['vr'],10,('trail+time',5.,60))))
+print('10 slots',fm(port(SURGE,f['vr'],10,('trail+time',6.,120))))
