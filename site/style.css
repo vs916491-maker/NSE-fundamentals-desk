@@ -436,3 +436,6 @@ details.method ul { padding-left: 18px; }
 #mfStrongNote { margin-top: 8px; } #mfInvestNote { margin-top: 8px; }
 @media (max-width: 640px) { #mfStrong .name, #mfInvest .name { max-width: 120px; } #mfStrong td, #mfStrong th, #mfInvest td, #mfInvest th { padding: 8px 7px; } }
 .mfy { font-family: var(--sans); font-size: 12.5px; color: var(--muted); } #mfStrongNote .regime { margin-bottom: 8px; }
+.mflight { font-size: 14px; margin-top: 8px; } .mflight > b { display: block; font-size: 16px; margin-bottom: 2px; }
+#mfSurgeNote { margin-top: 8px; }
+@media (max-width: 640px) { #mfSurge .name { max-width: 110px; } #mfSurge td, #mfSurge th { padding: 8px 7px; } }

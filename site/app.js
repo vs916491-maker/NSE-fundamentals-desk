@@ -1510,12 +1510,35 @@ const MF_INV = [
   { key: "dflow", label: "Delivery flow", f: (r) => mfFlow(r.dflow) },
   { key: "mcap", label: "MCap ₹cr", f: (r) => cr(r.mcap) },
 ];
+const MF_SURGE = [
+  { key: "sym", label: "Stock", l: 1, f: (r) => `${symLink(r.sym)}<span class="name">${esc(r.ind || r.name || "")}</span>`, sv: (r) => r.sym },
+  { key: "age", label: "Surge day", l: 1, f: (r) => `${esc(shortDate(r.d).replace(/ \d{4}$/, ""))} <span class="vtag ${r.st === "new" ? "vb1" : r.st === "exit" ? "vr2" : "vn"}">${r.st === "new" ? "New" : r.st === "exit" ? "Exit" : "Open"}</span>` },
+  { key: "entry", label: "Entry ₹", f: (r) => (r.st === "new" ? "~" : "") + inr(r.entry, 2) },
+  { key: "stop", label: "Stop ₹", f: (r) => `<span class="down">${inr(r.stop, 2)}</span>` },
+  { key: "ret", label: "Since entry", f: (r) => r.st === "new" ? '<span class="dim">–</span>' : pct(r.ret) },
+  { key: "move", label: "Surge", f: (r) => pct(r.move) },
+  { key: "vol", label: "Volume", f: (r) => `${inr(r.vol, 1)}×` },
+  { key: "before", label: "6m before", f: (r) => pct(r.before) },
+  { key: "dii", label: "MF/DII deals ₹cr", f: (r) => mfInst(r.dii) },
+  { key: "fii", label: "FII deals ₹cr", f: (r) => mfInst(r.fii) },
+];
+function mfSurge(d) {
+  const s = d.surge; if (!s) { $("#mfLight").innerHTML = ""; return; }
+  $("#mfLight").innerHTML = `<div class="regime mflight ${s.green ? "r-Green" : "r-Red"}"><b class="${s.green ? "up" : "down"}">${s.green ? "GREEN: trade the surges" : "WAIT: not a market for new trades"}</b>
+    ${s.breadth}% of stocks are above their 200-day average (${s.breadth_1m}% a month ago); green needs more than ${s.limit}%. <span class="dim">Tested 2019 to 2026: surges bought in green made about +8.6% each. Bought outside green they about broke even.</span></div>`;
+  table($("#mfSurge"), "mfg1", MF_SURGE, s.fresh, ["age", true]);
+  const list = (l) => l.map((r) => `<span class="sym" data-sym="${esc(r.sym)}">${esc(r.sym)}</span> ${pct(r.ret)}`).join(" · ");
+  $("#mfSurgeNote").innerHTML = `<p class="note">${s.green ? "" : "<b>Watch only while the light says wait.</b> "}Signals of the last 10 sessions. Leave after a close below the stop or 60 sessions. Deals = net bulk/block buying in about 90 days: buying by mutual funds and insurers looked helpful in the test (few cases), foreign buying alone did not.</p>
+    <p class="note"><b>Tested on every NSE stock, 2019 to 2026, delisted ones included:</b> 1,815 surges, about +5% each after costs, just under half won. Traded only in green, 10 at a time: about 18% a year, worst fall 21%, against 13% and 38% for the Nifty 500. <b>2025 and 2026 lost money</b>, with no green light since October 2024.${s.year.n ? ` Last 12 months on this list: ${s.year.n} surges, average ${s.year.ret > 0 ? "+" : ""}${s.year.ret}%.` : ""}</p>
+    ${s.older.length || s.closed.length ? `<details class="more"><summary>Older surges: ${s.older.length} open, ${s.closed.length} recently closed</summary><p class="note"><b>Open:</b> ${list(s.older) || "none"}</p><p class="note"><b>Closed:</b> ${list(s.closed) || "none"}</p></details>` : ""}`;
+}
 function mfShort(d) {
+  mfSurge(d);
   const s = d.strong || { rows: [], stats: {}, closed: [] }, rows = s.rows.map((r) => { const risk = Math.max(0, (1 - r.stop / r.now) * 100); return { ...r, risk, size: Math.min(12.5, 100 / Math.max(risk, 8)) }; });
   const n = (k) => rows.filter((r) => r.st === k).length;
   table($("#mfStrong"), "mfh", MF_HOLD, rows, ["st", false]);
   $("#mfStrongNote").innerHTML = `${s.gap == null ? "" : `<div class="regime ${s.gap > 0 ? "r-Green" : "r-Red"}">Market: Nifty 500 is <b>${inr(Math.abs(s.gap), 1)}% ${s.gap > 0 ? "above" : "below"}</b> its 200-day average, so ${s.gap > 0 ? "new entries are allowed" : "<b>no new entries</b>; only hold or exit"}.</div>`}<p class="note">${n("new") || n("sell") ? "" : "<b>Nothing to do today: hold.</b> "}One stock per theme, so 8 different bets. <b>New</b> = enters at the next open. <b>Exit</b> = closed below its stop, leaves at the next open. *Size so that a stop hit costs about 1% of your capital.</p>
-    <p class="note"><b>Tested Aug 2024 to Dec 2026:</b> about 25% a year (17% to 39% depending on the start date) against 1% for the Nifty 500, with all the capital split equally in 8. The smaller sizes above mean smaller gains and smaller falls. <b>The worst fall was 27%</b>, and weak stretches lasted months. The rules were chosen on this same period and use today's index members, so expect less in real trading.</p>
+    <p class="note"><b>Tested Aug 2024 to Dec 2026:</b> about 25% a year (17% to 39% depending on the start date) against 1% for the Nifty 500; over 2019 to 2022 it made about 10% a year against 14%, with a 40% fall, with all the capital split equally in 8. The smaller sizes above mean smaller gains and smaller falls. <b>The worst fall was 27%</b> in the shorter test, and weak stretches lasted months. The rules were chosen on this same period and use today's index members, so expect less in real trading.</p>
     ${s.stats.done ? `<details class="more"><summary>Closed so far: ${s.stats.done}, ${s.stats.win}% won, average ${s.stats.ret > 0 ? "+" : ""}${s.stats.ret}%</summary><p class="note">${s.closed.map((e) => `${esc(e.sym)} ${pct(e.ret)} (${shortDate(e.in)} to ${shortDate(e.x)})`).join(" · ")}</p></details>` : ""}`;
   table($("#mfInvest"), "mfi", MF_INV, d.invest || [], ["score", false]);
   $("#mfInvestNote").innerHTML = 'From the Ideas tab, kept only when the stock is also in a strong uptrend with delivery buying. Click a stock for its results and filings. <b>This combination is not tested yet</b> (the Ideas history starts in Nov 2026), so read the filings before buying.';

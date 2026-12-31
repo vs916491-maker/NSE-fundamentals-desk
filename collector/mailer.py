@@ -193,24 +193,27 @@ def moneyflow_block(day):
             mf = json.load(f)
     except Exception:
         return ""
-    if mf.get("as_of") != day["date"] or "strong" not in mf:      # holiday, or the tab was not rebuilt for this day
+    if mf.get("as_of") != day["date"] or "surge" not in mf:       # holiday, or the tab was not rebuilt for this day
         return ""
-    h, rows = mf.get("headline") or {}, mf["strong"]["rows"]
-    buy, sell = [r for r in rows if r["st"] == "new"], [r for r in rows if r["st"] == "sell"]
+    h, g = mf.get("headline") or {}, mf["surge"]
+    new, out_ = [r for r in g["fresh"] if r["st"] == "new"], [r for r in g["fresh"] + g["older"] if r["st"] == "exit"]
     inv = [r for r in mf.get("invest") or [] if r.get("new")]
-    out = (f'<p style="margin:0 0 6px;font-size:13px"><b>Money in:</b> {e(", ".join(h.get("in") or []) or "no theme clearly")}<br>'
+    turned = g["green"] != g["was_green"]
+    out = (f'<p style="margin:0 0 6px;font-size:14px"><b style="color:{GREEN if g["green"] else RED}">{"GREEN: trade the surges" if g["green"] else "WAIT: no new trades"}</b>'
+           f'{" (changed today)" if turned else ""} · {g["breadth"]}% of stocks above their 200-day average, green needs more than {g["limit"]}%</p>'
+           f'<p style="margin:0 0 6px;font-size:13px"><b>Money in:</b> {e(", ".join(h.get("in") or []) or "no theme clearly")}<br>'
            f'<b>Money out:</b> {e(", ".join(h.get("out") or []) or "no theme clearly")}</p>')
-    if buy or sell:
-        out += table(["Stock", "Strongest-stocks list", "Theme", "Price", "Stop"], [
-            [f'<b>{e(r["sym"])}</b>', f'<b style="color:{RED if r["st"] == "sell" else GREEN}">{"Sell: trend broke" if r["st"] == "sell" else "New"}</b>'
-             + (f' ({r["ret"]:+.1f}%)' if r["st"] == "sell" else ""), e(r.get("theme") or "–"), f'{r["now"]:,.2f}', f'{r["stop"]:,.2f}'] for r in sell + buy])
-    else:
-        out += f'<p style="margin:0;font-size:13px">Strongest stocks: no change, hold all {len(rows)}.</p>'
+    if new:
+        out += table(["New volume surge", "Business", "Day", "Volume", "Close", "Stop"], [
+            [f'<b>{e(r["sym"])}</b>', e(r.get("ind") or "–"), f'{r["move"]:+.1f}%', f'{r["vol"]:.1f}x', f'{r["entry"]:,.2f}', f'{r["stop"]:,.2f}'] for r in new])
+    if out_:
+        out += '<p style="margin:8px 0 0;font-size:13px"><b>Exit (stop or 60 sessions):</b> ' + e(", ".join(f'{r["sym"]} {r["ret"]:+.1f}%' for r in out_)) + "</p>"
+    if not new and not out_:
+        out += '<p style="margin:0;font-size:13px">No new volume surges and no exits.</p>'
     if inv:
         out += f'<p style="margin:8px 0 0;font-size:13px"><b>New quality ideas in an uptrend:</b> {e(", ".join(r["sym"] for r in inv))}</p>'
     out += f'<p style="margin:6px 0 0;font-size:12px"><a href="{SITE}#flow" style="color:#1f4fd1">Open the lists</a></p>'
-    n = len(buy) + len(sell)
-    return section("💰 Money Flow: " + (f"{n} change{'s' if n != 1 else ''}" if n else "no change"), out)
+    return section(f"💰 Money Flow: {len(new)} new surge{'s' if len(new) != 1 else ''}, {len(out_)} exit{'s' if len(out_) != 1 else ''}", out)
 
 
 def build(day):

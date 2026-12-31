@@ -153,14 +153,18 @@
 
   <section id="tab-flow" class="tab" hidden>
     <div id="mfTop"></div>
-    <h3>1. Strongest stocks: buy and hold until the trend breaks</h3>
-    <div class="tablewrap"><table id="mfStrong" class="grid"></table></div>
-    <div id="mfStrongNote"></div>
+    <div id="mfLight"></div>
+    <h3>1. Fresh volume surges: not run up yet</h3>
+    <div class="tablewrap"><table id="mfSurge" class="grid"></table></div>
+    <div id="mfSurgeNote"></div>
     <h3>2. Quality ideas moving now: for 1 year</h3>
     <div class="tablewrap"><table id="mfInvest" class="grid"></table></div>
     <p class="note" id="mfInvestNote"></p>
     <details class="more" id="mfMore"><summary>All the detail: themes, short-term setups, every stock, foreign buying by sector</summary>
     <div id="mfTiles"></div>
+    <h3>Strongest stocks: already running, one per theme</h3>
+    <div class="tablewrap"><table id="mfStrong" class="grid"></table></div>
+    <div id="mfStrongNote"></div>
     <h3>Where money is moving</h3>
     <div class="toolbar"><div class="seg" id="mfView"></div></div>
     <p class="note" id="mfNote"></p>
@@ -184,6 +188,7 @@
     <p class="note" id="mfFiiNote"></p>
     <div class="tablewrap"><table id="mfFii" class="grid"></table></div>
     <details class="more method"><summary>How this tab is worked out</summary>
+      <p><b>Fresh volume surges:</b> the day closes up 5% or more in the upper part of its range, on at least 3 times the usual volume and 2 times the usual delivery (50-day averages), above the 200-day average and within 10% of the 1-year high. Before that day the stock was up no more than 30% in 6 months and 15% in 3 months. The Nifty 500 must be above its 200-day average and the stock must trade ₹5 cr or more a day. Entry at the next open (skipped if it opens more than 8% higher). Exit at the open after a close under the stop (5 average daily ranges below the highest close), or after 60 sessions. <b>Market light:</b> green when more than 70% of traded stocks are above their own 200-day average.</p>
       <p><b>Strongest stocks:</b> one stock per theme, 8 at most: price above a rising 50 and 200-day average, among the strongest 20% over 3 and 6 months, within 10% of the 1-year high, at least ₹5 cr traded a day. Bought at the next open. Sold at the open after a close below the stop, which trails 6 average daily ranges (ATR) under the highest close. A sold stock is replaced the same evening, but no new stock is added while the Nifty 500 is below its 200-day average. <b>Quality ideas:</b> stocks from the Ideas tab (earnings, orders, ownership, valuation) that are also in such an uptrend with delivery flow of +0.05 or more.</p>
       <p><b>Delivery money flow</b> is the main measure. Each day looks at where the price closed in its range (+1 = at the high, −1 = at the low) and multiplies it by the shares taken to delivery. Added over 20 sessions and divided by all delivered shares, it runs from −1 to +1. Above zero = more was delivered on strong closes (accumulation). Intraday trading is left out, which plain volume cannot do. It is an estimate of buying pressure, not a record of who bought.</p>
       <p><b>Themes and industries:</b> flow score 0–100 = 40% strength against the Nifty 500 (1 month + half of 3 months, ranked), 30% delivery money flow, 30% rotation (Leading 1, Improving 0.65, Weakening 0.35, Lagging 0). The arrow is the change over 5 sessions.</p>
