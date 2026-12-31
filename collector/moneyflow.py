@@ -19,7 +19,11 @@ Emerging themes (information only, never used by the ideas): collector/emerging.
 known stocks (a stock can be in several); companies outside the list whose filings use those words are shown as
 "also entering". collector/unique.csv = niche leaders. Listed stocks that Sector Strength does not hold get their own
 price history from NSE (cache/mf_extra/), kept out of the 23 themes, the strength ranks and the ideas.
-Files: site/data/moneyflow.json, cache/moneyflow_log.json (track record), cache/fii_sector.json."""
+The two short lists at the top (31 Dec 2026, "too messy, useless to trade or build the investment idea"):
+  strong  up to 8 stocks, the strongest uptrend of each theme, bought at the next open and held until a close under a
+          6 ATR trailing stop; a sold stock is replaced the same evening. Same code in the live job and the backtest.
+  invest  1-year ideas (Ideas tab) that are also in a strong uptrend with delivery buying. Not backtested.
+Files: site/data/moneyflow.json, cache/strong_log.json, cache/moneyflow_log.json (track record), cache/fii_sector.json."""
 from __future__ import annotations
 
 import csv
@@ -56,6 +60,8 @@ UDR_MIN, SURGE_MIN = 1.1, 1.1
 TRAIL, MAX_DAYS, WAIT = 4.0, 90, 10
 TOP_N = 10
 COST = 0.3                  # round trip, %
+SLOTS, S_RS, S_TRAIL = 8, 0.80, 6.0     # strong list
+INV_DLV, INV_MAX = 0.05, 8              # invest list
 QV = {"Leading": 1, "Improving": 0.65, "Weakening": 0.35, "Lagging": 0}
 COLS = ["date", "symbol", "open", "high", "low", "close", "volume", "deliv_pct"]
 
@@ -540,6 +546,113 @@ def emerging(n, T, n5, f, data_dir, cache_dir, jload, jsave, own_ca, theme, basi
     return rows, more, tags, uniq
 
 
+# ---------------------------------------------------------------- the two short lists
+def strong_tables(f):
+    C = f["c"]
+    mom = .4 * f["m3"] + .6 * C.pct_change(126, fill_method=None)
+    ok = f["ok"].fillna(False).astype(bool) & f["uptrend"] & (f["rs"] >= S_RS)
+    return {"ix": C.index, "col": {s: j for j, s in enumerate(C.columns)}, "names": list(C.columns), "o": f["o"].to_numpy(), "c": C.to_numpy(),
+            "a": f["atr"].to_numpy(), "n5": f["n5"].to_numpy(), "rank": mom.where(ok).to_numpy(), "theme": f["theme"]}
+
+
+def strong_walk(t, e, i):
+    """One position up to day i: buy at the open after the signal, sell at the open after a close under the stop."""
+    j, i0 = t["col"].get(e["sym"]), t["ix"].get_indexer([pd.Timestamp(e["d"])])[0]
+    if j is None or i0 < 0:
+        return e
+    o, c, a, day = t["o"][:, j], t["c"][:, j], t["a"][:, j], lambda q: str(t["ix"][q].date())
+    st = next((q for q in range(i0 + 1, i + 1) if np.isfinite(o[q])), None)
+    if st is None:
+        px = float(c[i0])
+        return {**e, "st": "new", "entry": round(px, 2), "now": round(px, 2), "stop": round(px - S_TRAIL * float(a[i0]), 2), "ret": 0.0}
+    ent, hi, last, seen = float(o[st]), float(o[st]), float(o[st]), st
+    stop = ent - S_TRAIL * float(a[st - 1])
+
+    def res(state, px, q):
+        return {**e, "st": state, "in": day(st), "entry": round(ent, 2), "now": round(px, 2), "stop": round(stop, 2), "x": day(q) if state == "closed" else None,
+                "ret": round((px / ent - 1) * 100 - (COST if state == "closed" else 0), 1), "vs": round((px / ent - t["n5"][q] / t["n5"][st - 1]) * 100, 1), "days": int(q - st + 1)}
+    for q in range(st, i + 1):
+        if not np.isfinite(c[q]):
+            if q - seen > 10:                   # no longer traded
+                return res("closed", last, q)
+            continue
+        last, seen, hi = float(c[q]), q, max(hi, float(c[q]))
+        stop = max(stop, hi - S_TRAIL * float(a[q]))
+        if last < stop:
+            nx = next((k for k in range(q + 1, i + 1) if np.isfinite(o[k])), None)
+            return res("sell", last, i) if nx is None else res("closed", float(o[nx]), nx)
+    return res("open", last, i)
+
+
+def strong_step(t, logd, i=None):
+    """The list after the close of day i: positions brought up to date, sold ones replaced."""
+    i = len(t["ix"]) - 1 if i is None else i
+    day = str(t["ix"][i].date())
+    logd = [e if e.get("st") == "closed" else strong_walk(t, e, i) for e in logd if e["d"] < day]   # a second run the same evening starts afresh
+    held = [e for e in logd if e["st"] in ("new", "open")]
+    busy, used = {e["sym"] for e in logd if e["st"] != "closed"}, {t["theme"].get(e["sym"]) for e in held}
+    r = t["rank"][i]
+    js = np.where(np.isfinite(r))[0]
+    for j in js[np.argsort(-r[js])]:
+        if len(held) >= SLOTS:
+            break
+        s = t["names"][j]
+        th = t["theme"].get(s)
+        if th and th not in used and s not in busy:
+            e = strong_walk(t, {"sym": s, "d": day}, i)
+            held.append(e)
+            logd.append(e)
+            used.add(th)
+    return logd
+
+
+def strong_list(f, stocks, path, jload, jsave):
+    logd = strong_step(strong_tables(f), jload(path, []))
+    jsave(path, logd)
+    by = {x["sym"]: x for x in stocks}
+    rows = [{**e, "name": by.get(e["sym"], {}).get("name"), "theme": f["theme"].get(e["sym"]), "ind": by.get(e["sym"], {}).get("ind"),
+             "m3": by.get(e["sym"], {}).get("m3"), "dflow": by.get(e["sym"], {}).get("dflow")} for e in logd if e["st"] != "closed"]
+    rows.sort(key=lambda e: ({"sell": 0, "new": 1}.get(e["st"], 2), -e["ret"]))
+    done = [e for e in logd if e["st"] == "closed"]
+    s = {"done": len(done)}
+    if done:
+        s.update({"win": round(100 * sum(e["ret"] > 0 for e in done) / len(done)), "ret": round(sum(e["ret"] for e in done) / len(done), 1),
+                  "vs": round(sum(e["vs"] for e in done) / len(done), 1)})
+    return {"rows": rows, "stats": s, "closed": sorted(done, key=lambda e: e["x"], reverse=True)[:40]}
+
+
+def invest_list(ideas, stocks):
+    """1-year ideas whose price and delivery agree now."""
+    by, out = {x["sym"]: x for x in stocks}, []
+    for r in (ideas or {}).get("ideas") or []:
+        x = by.get(r["sym"])
+        if x and x["trend"] == "Uptrend" and (x["rs"] or 0) >= S_RS * 100 and (x["dflow"] or 0) >= INV_DLV:
+            out.append({"sym": r["sym"], "name": r.get("name"), "theme": r.get("theme"), "score": r["score"], "sales": r.get("sales_yoy"), "pat": r.get("pat_yoy"), "pe": r.get("pe"),
+                        "mcap": r.get("mcap"), "close": x["close"], "dflow": x["dflow"], "rs": x["rs"], "u": x.get("u"), "flags": r.get("flags") or []})
+    return sorted(out, key=lambda r: -r["score"])[:INV_MAX]
+
+
+def headline(groups, stocks):
+    """At most 3 themes with broad buying and 4 with broad selling; near-duplicates are named once."""
+    mem = {}
+    for x in stocks:
+        for g in [x["theme"], *(x.get("em") or [])]:
+            mem.setdefault(g, set()).add(x["sym"])
+
+    def pick(rows, k):
+        out = []
+        for r in rows:
+            m = mem.get(r["name"], set())
+            if m and all(len(m & mem[o]) <= .4 * min(len(m), len(mem[o])) for o in out):
+                out.append(r["name"])
+            if len(out) == k:
+                break
+        return out
+    g = sorted(groups, key=lambda r: -r["score"])
+    return {"in": pick([r for r in g if r["flow"] == "Money in" and r["up"] >= .5 * r["n"]], 3),
+            "out": pick([r for r in g[::-1] if r["flow"] == "Money out" and r["up"] <= .25 * r["n"]], 4)}
+
+
 # ---------------------------------------------------------------- one call from the collector
 def compute(T, n5, theme, basic, inst, names, mcap, hold):
     f = measures(T, n5, theme)
@@ -617,10 +730,19 @@ def build(n, data_dir, cache_dir, jload, jsave, last: date, names, mcap, hold, f
            "fii": fii_sectors(n, os.path.join(cache_dir, "fii_sector.json"), jload, jsave),
            "cash": {"fii5": tot("fii", 5), "fii20": tot("fii", 20), "dii5": tot("dii", 5), "dii20": tot("dii", 20), "days": len(cash[-20:])},
            "n500_above200": bool(n5.iloc[-1] > n5.tail(200).mean())}
+    path = os.path.join(data_dir, "moneyflow.json")
+    old, inv = jload(path, {}) or {}, jload(os.path.join(data_dir, "ideas.json"), None)
+    out["strong"] = strong_list(f, stocks, os.path.join(cache_dir, "strong_log.json"), jload, jsave)
+    out["invest"] = invest_list(inv, stocks)
+    before = old.get("invest_prev") if old.get("as_of") == out["as_of"] else [x["sym"] for x in old["invest"]] if "invest" in old else None
+    out["invest_prev"] = before
+    for x in out["invest"]:
+        x["new"] = before is not None and x["sym"] not in before
+    out["headline"] = headline(out["themes"] + em, stocks)
     th = {t["name"]: t for t in out["themes"]}
     for i in ideas:
         t = th.get(i["theme"])
         i["tlabel"], i["tscore"] = (t["flow"], t["score"]) if t else (None, None)
-    jsave(os.path.join(data_dir, "moneyflow.json"), out)
-    print(f"::notice title=Money flow::{as_of}: {len(stocks)} stocks, {len(out['themes'])} themes, {len(em)} emerging, {len(ideas)} ideas, FII sector data to {(out['fii'] or {}).get('to')}")
+    jsave(path, out)
+    print(f"::notice title=Money flow::{as_of}: {len(stocks)} stocks, {len(out['themes'])} themes, {len(em)} emerging, {len(out['strong']['rows'])} strong, {len(out['invest'])} invest, {len(ideas)} short-term setups, FII sector data to {(out['fii'] or {}).get('to')}")
     return out

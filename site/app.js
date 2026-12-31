@@ -1488,6 +1488,37 @@ const MF_SCOLS = [
   { key: "mcap", label: "MCap ₹cr", f: (r) => cr(r.mcap) },
 ];
 const mfAlso = (l) => (l || []).map((x) => `<span class="sym" data-sym="${esc(x.s)}" title="${esc(x.d + ": " + x.t)}">${esc(x.s)}</span>`).join(", ");
+const mfHead = (h) => h ? `<div class="regime"><b class="up">Money in:</b> ${esc(h.in.join(", ") || "no theme clearly")} &nbsp;·&nbsp; <b class="down">Money out:</b> ${esc(h.out.join(", ") || "no theme clearly")}</div>` : "";
+const MF_STATE = { new: ["vb1", "New"], open: ["vn", "Hold"], sell: ["vr2", "Exit"] };
+const MF_HOLD = [
+  { key: "sym", label: "Stock", l: 1, f: (r) => `${symLink(r.sym)}<span class="name">${esc(r.ind || r.theme || "")}</span>`, sv: (r) => r.sym },
+  { key: "st", label: "Status", l: 1, sv: (r) => ({ sell: 2, new: 1 }[r.st] || 0) * 1000 + (r.ret || 0), f: (r) => `<span class="vtag ${MF_STATE[r.st][0]}">${MF_STATE[r.st][1]}</span>` },
+  { key: "entry", label: "Entry ₹", f: (r) => (r.st === "new" ? "~" : "") + inr(r.entry, 2) },
+  { key: "stop", label: "Stop ₹", f: (r) => `<span class="down">${inr(r.stop, 2)}</span>` },
+  { key: "risk", label: "Fall to stop", f: (r) => `${inr(r.risk)}%` },
+  { key: "size", label: "Max share of capital*", f: (r) => `${inr(r.size)}%` },
+  { key: "ret", label: "Result", f: (r) => r.st === "new" ? '<span class="dim">–</span>' : pct(r.ret) },
+];
+const MF_INV = [
+  { key: "sym", label: "Stock", l: 1, f: (r) => `${symLink(r.sym)}${r.new ? ' <span class="vtag vb1">New</span>' : ""}<span class="name">${esc(r.name || "")}</span>`, sv: (r) => r.sym },
+  { key: "theme", label: "Theme", l: 1, f: (r) => `<span class="tname">${esc(r.theme || "")}</span>` },
+  { key: "score", label: "Idea score", f: (r) => ptsBar(Math.round(r.score), 100) },
+  { key: "sales", label: "Sales YoY", f: (r) => pct(r.sales) },
+  { key: "pat", label: "Profit YoY", f: (r) => pct(r.pat) },
+  { key: "pe", label: "P/E", f: (r) => num1(r.pe) },
+  { key: "dflow", label: "Delivery flow", f: (r) => mfFlow(r.dflow) },
+  { key: "mcap", label: "MCap ₹cr", f: (r) => cr(r.mcap) },
+];
+function mfShort(d) {
+  const s = d.strong || { rows: [], stats: {}, closed: [] }, rows = s.rows.map((r) => { const risk = Math.max(0, (1 - r.stop / r.now) * 100); return { ...r, risk, size: Math.min(12.5, 100 / Math.max(risk, 8)) }; });
+  const n = (k) => rows.filter((r) => r.st === k).length;
+  table($("#mfStrong"), "mfh", MF_HOLD, rows, ["st", false]);
+  $("#mfStrongNote").innerHTML = `<p class="note">${n("new") || n("sell") ? "" : "<b>Nothing to do today: hold.</b> "}One stock per theme, so 8 different bets. <b>New</b> = enters at the next open. <b>Exit</b> = closed below its stop, leaves at the next open. *Size so that a stop hit costs about 1% of your capital.</p>
+    <p class="note"><b>Tested Aug 2024 to Dec 2026:</b> about 21% a year (4% to 34% depending on the start date) against 1% for the Nifty 500, with all the capital split equally in 8. The smaller sizes above mean smaller gains and smaller falls. Only 36% of trades won, a few big winners made the profit, and <b>the worst fall was 47%</b>. Today's index members only, which flatters the result.</p>
+    ${s.stats.done ? `<details class="more"><summary>Closed so far: ${s.stats.done}, ${s.stats.win}% won, average ${s.stats.ret > 0 ? "+" : ""}${s.stats.ret}%</summary><p class="note">${s.closed.map((e) => `${esc(e.sym)} ${pct(e.ret)} (${shortDate(e.in)} to ${shortDate(e.x)})`).join(" · ")}</p></details>` : ""}`;
+  table($("#mfInvest"), "mfi", MF_INV, d.invest || [], ["score", false]);
+  $("#mfInvestNote").innerHTML = 'From the Ideas tab, kept only when the stock is also in a strong uptrend with delivery buying. Click a stock for its results and filings. <b>This combination is not tested yet</b> (the Ideas history starts in Nov 2026), so read the filings before buying.';
+}
 function mfList(title, cls, rows, key, none) {
   return `<div class="tcard mfcol ${cls}"><h4>${title}</h4>` + (rows.length ? `<ul>` + rows.map((r) => `<li>
     <div class="mfline"><b>${esc(r.name)}</b>${mfTag(r.flow)}<span class="mfsc">${r.score} ${mfChg(r.chg5)}</span></div>
@@ -1523,7 +1554,9 @@ async function renderFlow() {
   const c = d.cash || {};
   const tile = (n, l) => `<div class="tile mftile"><div class="n">${n}</div><div class="l">${l}</div></div>`;
   $("#mfTop").innerHTML = `<p class="note">As of ${niceDate(d.as_of)} · ${d.stocks_scanned} stocks with enough trading · rebuilt after each market close</p>
-    <div class="tiles mftiles">${tile(netv(c.fii5), "FII cash, last 5 sessions ₹cr")}${tile(netv(c.fii20), `FII cash, last ${c.days || 20} sessions ₹cr`)}${tile(netv(c.dii5), "DII cash, last 5 sessions ₹cr")}${tile(netv(c.dii20), `DII cash, last ${c.days || 20} sessions ₹cr`)}</div>`;
+    ${mfHead(d.headline)}`;
+  $("#mfTiles").innerHTML = `<div class="tiles mftiles">${tile(netv(c.fii5), "FII cash, last 5 sessions ₹cr")}${tile(netv(c.fii20), `FII cash, last ${c.days || 20} sessions ₹cr`)}${tile(netv(c.dii5), "DII cash, last 5 sessions ₹cr")}${tile(netv(c.dii20), `DII cash, last ${c.days || 20} sessions ₹cr`)}</div>`;
+  mfShort(d);
   const pickSeg = (el, opts, key) => { $(el).innerHTML = opts.map(([v, l]) => `<button data-v="${v}" class="${S[key] === v ? "on" : ""}">${l}</button>`).join("");
     $(el).querySelectorAll("button").forEach((b) => b.onclick = () => { S[key] = b.dataset.v; render(); }); };
   pickSeg("#mfView", [...(em.length ? [["emerging", `Emerging (${em.length})`]] : []), ["themes", `Themes (${d.themes.length})`], ["industries", `Industries (${d.industries.length})`]], "mfView");
@@ -1536,7 +1569,7 @@ async function renderFlow() {
   // ideas
   const by = {}; d.ideas.forEach((x) => { by[x.theme] = (by[x.theme] || 0) + 1; });
   const big = Object.entries(by).sort((a, b) => b[1] - a[1])[0];
-  $("#mfIdeaHead").textContent = d.ideas.length === 10 ? "Top 10 tradable ideas" : `Tradable ideas (${d.ideas.length} qualify today, 10 at most)`;
+  $("#mfIdeaHead").textContent = `Short-term setups (${d.ideas.length})`;
   $("#mfIdeaNote").innerHTML = `<p class="note">From themes with better money flow, showing accumulation, and breaking out of (or close to breaking out of) a base of 20+ sessions. <b>Treat this as a watchlist, not a proven system:</b> in the backtest (Aug 2024 to Dec 2026) it beat random stocks and the Nifty 500, but only about broke even after costs.</p>
     ${big && big[1] >= 4 ? `<div class="regime mfban">${big[1]} of the ${d.ideas.length} are in ${esc(big[0])}: they will tend to move together, so treat them as one bet when you size.</div>` : ""}
     ${d.n500_above200 ? "" : '<div class="regime mfban">The Nifty 500 is below its 200-day average.</div>'}`;

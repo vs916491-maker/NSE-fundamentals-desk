@@ -76,6 +76,32 @@ def main():
     rnd = pd.DataFrame(n.random(f["c"].shape), ix, f["c"].columns)
     print("Any stock at random, same exit", summary(run(lambda s, i: None, rnd.where(f["ok"].fillna(False) & (rnd > .99)), 10)))
     print("Nifty 500 over the period", round((n5.iloc[-1] / n5.iloc[210] - 1) * 100, 1), "%")
+    # the strong list, run day by day with the live code from several start dates; equal slots, costs in each closed trade
+    t = M.strong_tables(f)
+    o, c = t["o"], t["c"]
+
+    def strong(tab, a):
+        lg, eq = [], [1.0]
+        for i in range(a, len(ix)):
+            day, live = 0.0, [e for e in lg if e["st"] != "closed"]
+            for e in live:                      # positions held into day i: at the open for a sale or a purchase, else close to close
+                j = tab["col"][e["sym"]]
+                prev = c[:i, j][np.isfinite(c[:i, j])][-1]
+                if np.isfinite(o[i, j]) and np.isfinite(c[i, j]):
+                    day += (o[i, j] / prev - 1 if e["st"] == "sell" else c[i, j] / o[i, j] - 1 if e["st"] == "new" else c[i, j] / prev - 1)
+                    day -= M.COST / 200 if e["st"] in ("sell", "new") else 0
+            eq.append(eq[-1] * (1 + day / M.SLOTS))
+            lg = M.strong_step(tab, lg, i)
+        q = pd.Series(eq)
+        return lg, (q.iloc[-1] ** (250 / len(q)) - 1) * 100, (q / q.cummax() - 1).min() * 100
+    res = [strong(t, a) for a in range(210, 331, 20)]
+    ys = [r[1] for r in res]
+    d = [e["ret"] for e in res[0][0] if e["st"] == "closed"]
+    print(f"Strong list, {len(ys)} start dates: middle {np.median(ys):.0f}% a year ({min(ys):.0f} to {max(ys):.0f}), worst fall {min(r[2] for r in res):.0f}% | "
+          f"first start: {len(d)} closed, win {100 * np.mean(np.array(d) > 0):.0f}%, average {np.mean(d):+.1f}%, middle {np.median(d):+.1f}%")
+    up = (f["ok"].fillna(False).astype(bool) & f["uptrend"]).to_numpy()
+    ys = [strong({**t, "rank": np.where(up, np.random.default_rng(k).random(up.shape), np.nan)}, 210)[1] for k in range(8)]
+    print(f"Same rule, random uptrend stock per theme: middle {np.median(ys):.0f}% a year ({min(ys):.0f} to {max(ys):.0f})")
     # no look-ahead: cutting the later days off must not change a day's signals
     cut = ix[600]
     g = M.measures({k: v[v.index <= cut] for k, v in T.items()}, n5[n5.index <= cut], theme)

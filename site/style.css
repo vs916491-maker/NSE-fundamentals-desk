@@ -433,3 +433,5 @@ details.method ul { padding-left: 18px; }
 @media (max-width: 760px) { .mfcols { grid-template-columns: 1fr; } .mftiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .mfideas { grid-template-columns: 1fr; } }
 
 .mfu { display: block; font-family: var(--sans); font-size: 12px; white-space: normal; max-width: 260px; }
+#mfStrongNote { margin-top: 8px; } #mfInvestNote { margin-top: 8px; }
+@media (max-width: 640px) { #mfStrong .name, #mfInvest .name { max-width: 120px; } #mfStrong td, #mfStrong th, #mfInvest td, #mfInvest th { padding: 8px 7px; } }
