@@ -40,6 +40,7 @@
   <a href="#news" data-tab="news">Market News</a>
   <a href="#fii" data-tab="fii">FII/DII Activity</a>
   <a href="#adding" data-tab="adding">FII/DII Adding</a>
+  <a href="#flow" data-tab="flow">Money Flow</a>
   <a href="#results" data-tab="results">Results</a>
   <a href="#holdings" data-tab="holdings">Holdings</a>
   <a href="#deals" data-tab="deals">Deals</a>
@@ -148,6 +149,51 @@
     </div>
     <p class="note" id="addNote"></p>
     <div class="tablewrap"><table id="addTable" class="grid"></table></div>
+  </section>
+
+  <section id="tab-flow" class="tab" hidden>
+    <div id="mfTop"></div>
+    <h3>Where money is moving</h3>
+    <div class="toolbar"><div class="seg" id="mfView"></div></div>
+    <p class="note" id="mfNote"></p>
+    <div id="mfCols" class="mfcols"></div>
+    <details class="more" id="mfAll"><summary id="mfAllSum"></summary><div class="tablewrap"><table id="mfTable" class="grid"></table></div></details>
+    <h3 id="mfIdeaHead">Top 10 tradable ideas</h3>
+    <div id="mfIdeaNote"></div>
+    <div id="mfIdeas" class="tgrid mfideas"></div>
+    <h3>Track record of these ideas</h3>
+    <div id="mfRecord"></div>
+    <h3>Stocks with accumulation</h3>
+    <div class="toolbar">
+      <div class="seg" id="mfSide"></div>
+      <select id="mfTheme" aria-label="Theme"><option value="">All themes</option></select>
+      <label class="chk"><input type="checkbox" id="mfInst"> With institutional deals only</label>
+      <input id="mfQ" type="search" placeholder="Symbol / company / industry" autocomplete="off">
+    </div>
+    <p class="note" id="mfStockNote"></p>
+    <div class="tablewrap"><table id="mfStocks" class="grid"></table></div>
+    <h3>Foreign investors' actual buying by sector</h3>
+    <p class="note" id="mfFiiNote"></p>
+    <div class="tablewrap"><table id="mfFii" class="grid"></table></div>
+    <details class="more method"><summary>How this tab is worked out</summary>
+      <p><b>Delivery money flow</b> is the main measure. Each day looks at where the price closed in its range (+1 = at the high, −1 = at the low) and multiplies it by the shares taken to delivery. Added over 20 sessions and divided by all delivered shares, it runs from −1 to +1. Above zero = more was delivered on strong closes (accumulation). Intraday trading is left out, which plain volume cannot do. It is an estimate of buying pressure, not a record of who bought.</p>
+      <p><b>Themes and industries:</b> flow score 0–100 = 40% strength against the Nifty 500 (1 month + half of 3 months, ranked), 30% delivery money flow, 30% rotation (Leading 1, Improving 0.65, Weakening 0.35, Lagging 0). The arrow is the change over 5 sessions.</p>
+      <ul>
+        <li><b>Money in:</b> score 55+, ahead of the Nifty 500 over 1 month, delivery flow +0.03 or more.</li>
+        <li><b>Early buying:</b> delivery flow +0.03 or more and rotation Leading or Improving, but the price is not ahead yet.</li>
+        <li><b>Price only:</b> score 55+, but delivery does not confirm it.</li>
+        <li><b>Money out:</b> score under 40 with delivery flow −0.03 or less.</li>
+      </ul>
+      <p><b>Accumulation score of a stock (0–100):</b> delivery money flow 40, shares delivered on up days ÷ down days over 25 sessions 25, delivery now against its usual level 15, institutions' net bulk/block deals over 30 days as % of market cap 20.</p>
+      <p><b>Ideas</b> need all of these: theme in the better half for delivery money flow; stock in the top 40% for 3 and 6-month strength; an uptrend (above a rising 200-day average) or a new one (back above the 50 and 200-day averages); at least 2 of 3 accumulation signs (delivery flow above 0, up/down delivery above 1.1, delivery above 1.1× usual); and a calm base of 20 to 60 sessions. Two kinds:</p>
+      <ul>
+        <li><b>Breakout:</b> closed above the base today. Entry = next day's open.</li>
+        <li><b>Getting ready:</b> within 3% of the top of the base while the last 10 lows hold above the base low. Entry only if it trades above the top within 10 sessions (skipped if it opens more than 3% higher).</li>
+      </ul>
+      <p>They are ranked by the stock's strength plus its theme's money flow. <b>Exit:</b> stop at the base low, or 4 ATR (average daily range) below the entry if that is closer; it then follows the highest close up at 4 ATR and never moves down. Closed after 90 sessions at most.</p>
+      <p><b>Backtest</b> (Aug 2024 to Dec 2026, 992 trades, after 0.3% costs): 32% won, average +0.02% a trade, 0.9 points better than the Nifty 500 over the same days. Stocks picked at random with the same exit lost 1.1% a trade. So the filters helped, but the rules only about broke even in this flat market. Oct 2025 onwards was better (+0.96%), before that worse (−0.79%). It mostly uses today's index members, which flatters all of these numbers.</p>
+      <p><b>Stocks covered:</b> about 750 (Nifty 500, Microcap 250, F&amp;O) with ₹5 cr+ average daily turnover and a price of ₹30+. Prices are adjusted for splits, bonuses and known demergers. <b>FII sector figures</b> come from NSDL, twice a month, about a week late, and use NSDL's own sector names. Rebuilt with the end-of-day refresh. Not investment advice.</p>
+    </details>
   </section>
 
   <section id="tab-results" class="tab" hidden>

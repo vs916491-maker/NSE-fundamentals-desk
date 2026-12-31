@@ -1,0 +1,497 @@
+"""Money Flow tab (his request, 31 Dec 2026): in which themes and stocks money is flowing, and up to 10 ideas.
+
+Main measure: DELIVERY money flow. Each day (where the price closed in its range, -1..+1) x (shares taken
+to delivery), summed over 20 sessions and divided by the shares delivered. + = delivered on strong closes
+(accumulation), - = delivered on weak closes (selling). Intraday churn is left out.
+Added: bulk / block deals by institutions (inst_deals.json) and, per NSDL sector, the actual net equity
+buying by foreign investors, published every fortnight (fpi.nsdl.co.in).
+
+Prices, volume and delivery come from the Sector Strength repo's stored NSE files (~750 stocks: Nifty 500 +
+Microcap 250 + F&O); days it does not have yet are read from NSE's own bhavcopy.
+
+Ideas (rules tested in tests/moneyflow_backtest.py): theme in the better half for delivery money flow,
+stock in the top 40% for 3/6-month strength, price in an uptrend or a new one, 2 of 3 accumulation signs, and a
+calm base of 20-60 sessions that it
+  BO  has just closed above today, or
+  GR  is within 3% of clearing while its last 10 lows hold above the base low ("getting ready").
+Exit: stop at the base low or 4 ATR, then trailing 4 ATR below the highest close; 90 sessions at most.
+Files: site/data/moneyflow.json, cache/moneyflow_log.json (track record), cache/fii_sector.json."""
+from __future__ import annotations
+
+import html
+import io
+import logging
+import os
+import re
+from datetime import date, datetime, timedelta
+
+import numpy as np
+import pandas as pd
+
+import industry
+
+log = logging.getLogger("moneyflow")
+SS_RAW = "https://raw.githubusercontent.com/vs916491-maker/Nifty-sector-strength/main/data/"
+BHAV = "https://nsearchives.nseindia.com/products/content/sec_bhavdata_full_{}.csv"
+IDX = "https://nsearchives.nseindia.com/content/indices/ind_close_all_{}.csv"
+NSDL = "https://www.fpi.nsdl.co.in/web/"
+MONTHS = 20                 # months of history read on each run
+MIN_VALUE_CR = 5            # 20-day average turnover
+MIN_PRICE = 30
+MIN_THEME, MIN_IND = 7, 4   # smallest group shown
+FLOW_IN, FLOW_OUT = 55, 40  # flow score limits for the labels
+FLOW_DLV = 0.03             # delivery money flow that counts as clear buying (-0.03 = selling)
+BASES = (20, 25, 30, 40, 50, 60)
+NEAR = 0.97                 # getting ready: within 3% of the top of the base
+RS_MIN, THEME_MIN, SIGNS_MIN = 0.60, 0.50, 2
+UDR_MIN, SURGE_MIN = 1.1, 1.1
+TRAIL, MAX_DAYS, WAIT = 4.0, 90, 10
+TOP_N = 10
+COST = 0.3                  # round trip, %
+QV = {"Leading": 1, "Improving": 0.65, "Weakening": 0.35, "Lagging": 0}
+COLS = ["date", "symbol", "open", "high", "low", "close", "volume", "deliv_pct"]
+
+
+# ---------------------------------------------------------------- data
+def _csv(n, url, **kw):
+    return pd.read_csv(io.BytesIO(n.get(url, raw=True, tries=3)), **kw)
+
+
+def _bhav_day(n, d: date):
+    raw = n.get(BHAV.format(d.strftime("%d%m%Y")), raw=True, tries=2)
+    b = pd.read_csv(io.BytesIO(raw), skipinitialspace=True)
+    b.columns = [c.strip() for c in b.columns]
+    for c in ("SYMBOL", "SERIES", "DATE1"):
+        b[c] = b[c].astype(str).str.strip()
+    b = b[b.SERIES.isin(["EQ", "BE"])]
+    if b.empty or datetime.strptime(b.DATE1.iloc[0].title(), "%d-%b-%Y").date() != d:
+        return None         # holiday: NSE serves an older file
+    out = pd.DataFrame({"date": d.isoformat(), "symbol": b.SYMBOL, "open": b.OPEN_PRICE, "high": b.HIGH_PRICE, "low": b.LOW_PRICE,
+                        "close": b.CLOSE_PRICE, "volume": b.TTL_TRD_QNTY, "deliv_pct": pd.to_numeric(b.DELIV_PER, errors="coerce")})
+    return out.drop_duplicates("symbol")
+
+
+def load(n, last: date, own_ca: dict):
+    """(wide tables adjusted for splits / bonuses / demergers, Nifty 500 closes)."""
+    months, d = [], last.replace(day=1)
+    while len(months) < MONTHS:
+        months.append(d.strftime("%Y-%m"))
+        d = (d - timedelta(days=1)).replace(day=1)
+    px, ix = [], []
+    for k, m in enumerate(months):
+        try:
+            px.append(_csv(n, f"{SS_RAW}stocks/{m}.csv", usecols=COLS))
+            i = _csv(n, f"{SS_RAW}indices/{m}.csv", usecols=["date", "index", "close"])
+            ix.append(i[i["index"].str.lower() == "nifty 500"][["date", "close"]])
+        except RuntimeError:
+            if k:           # the newest month's file may not exist on its first day
+                raise
+    raw, idx = pd.concat(px), pd.concat(ix)
+    have = date.fromisoformat(raw.date.max())
+    universe = set(raw[raw.date >= (have - timedelta(days=30)).isoformat()].symbol)
+    d = have + timedelta(days=1)
+    while d <= last:
+        if d.weekday() < 5:
+            try:
+                day = _bhav_day(n, d)
+                if day is not None:
+                    raw = pd.concat([raw, day[day.symbol.isin(universe)]])
+                    j = _csv(n, IDX.format(d.strftime("%d%m%Y")))
+                    j = j[j["Index Name"].str.strip().str.lower() == "nifty 500"]
+                    if len(j):
+                        idx = pd.concat([idx, pd.DataFrame({"date": [d.isoformat()], "close": [float(j["Closing Index Value"].iloc[0])]})])
+            except RuntimeError as e:
+                log.warning("day %s: %s", d, e)
+        d += timedelta(days=1)
+    raw["date"] = pd.to_datetime(raw["date"])
+    T = {c: raw.pivot_table(index="date", columns="symbol", values=c, aggfunc="last").sort_index() for c in COLS[2:]}
+    ca = [_csv(n, f"{SS_RAW}meta/{f}.csv", usecols=["symbol", "ex_date", "factor"]) for f in ("corporate_actions", "manual_adjustments")]
+    # events the Sector Strength files do not have yet (it updates later in the evening)
+    ca.append(pd.DataFrame([(s, x, 1 / f) for s, v in own_ca.items() for x, f in v if x > have.isoformat()], columns=["symbol", "ex_date", "factor"]))
+    ca = pd.concat([x for x in ca if len(x)]).dropna().groupby(["symbol", "ex_date"], as_index=False).factor.prod()
+    adjust(T, ca)
+    n5 = pd.to_numeric(idx.set_index(pd.to_datetime(idx.date)).close)
+    return T, n5[~n5.index.duplicated(keep="last")].reindex(T["close"].index).ffill()
+
+
+def adjust(T, ca):
+    adj = pd.DataFrame(1.0, index=T["close"].index, columns=T["close"].columns)
+    for r in ca.itertuples():
+        if r.symbol in adj.columns:
+            adj.loc[adj.index < pd.Timestamp(r.ex_date), r.symbol] *= r.factor
+    for c in ("open", "high", "low", "close"):
+        T[c] = T[c] * adj
+    T["volume"] = T["volume"] / adj
+
+
+# ---------------------------------------------------------------- measures (every row uses that day or earlier)
+def _s(x, k):
+    return x.rolling(k, min_periods=int(k * .8)).sum()
+
+
+def _m(x, k):
+    return x.rolling(k, min_periods=int(k * .8)).mean()
+
+
+def measures(T, n5, theme: dict) -> dict:
+    O, H, L, C, V, P = (T[k] for k in ("open", "high", "low", "close", "volume", "deliv_pct"))
+    f = {"o": O, "h": H, "l": L, "c": C}
+    DV = V * P.fillna(P.rolling(20, min_periods=5).mean()) / 100
+    clv = ((2 * C - H - L) / (H - L).replace(0, np.nan)).fillna(0)
+    f["dv"], f["clv"], f["dval"] = DV, clv, C * DV
+    f["dflow"] = _s(clv * DV, 20) / _s(DV, 20)
+    up, dn = C > C.shift(), C < C.shift()
+    f["udr"] = _s(DV.where(up, 0), 25) / _s(DV.where(dn, 0), 25).replace(0, np.nan)
+    f["surge"] = _m(DV, 10) / _m(DV, 50).shift(10)
+    d20, d50, d200 = _m(C, 20), _m(C, 50), _m(C, 200)
+    f["d50"], f["d200"] = d50, d200
+    pc = C.shift()
+    tr = np.fmax(np.fmax((H - L).to_numpy(), (H - pc).abs().to_numpy()), (L - pc).abs().to_numpy())
+    f["atr"] = atr = pd.DataFrame(tr, C.index, C.columns).ewm(alpha=1 / 14).mean()
+    f["val"] = _m(C * V, 20) / 1e7
+    f["m1"], f["m3"] = C.pct_change(21, fill_method=None), C.pct_change(63, fill_method=None)
+    f["rs"] = (.4 * f["m3"] + .6 * C.pct_change(126, fill_method=None)).rank(axis=1, pct=True)
+    f["vr"] = V / _m(V, 20).shift()
+    ok = (f["val"] >= MIN_VALUE_CR) & (C >= MIN_PRICE) & d200.notna() & (C.pct_change(fill_method=None).abs().rolling(60, min_periods=1).max() < .35)
+    top = pd.DataFrame(np.nan, C.index, C.columns)
+    bot, ln = top.copy(), top.copy()
+    lim = np.minimum(.25, np.maximum(.10, 5.5 * (atr.shift() / C.shift())))
+    for k in BASES:         # the longest calm base that ended yesterday
+        t, b = H.shift().rolling(k).max(), L.shift().rolling(k).min()
+        w = t / b - 1
+        good = (w <= lim) & ((C.shift() / C.shift(k) - 1).abs() <= .6 * w)
+        top, bot, ln = top.mask(good, t), bot.mask(good, b), ln.mask(good, k)
+    f["top"], f["bot"], f["len"] = top, bot, ln
+    f["uptrend"] = (C > d50) & (d50 > d200) & (d200 > d200.shift(20))
+    f["newtrend"] = (C > d50) & (C > d200) & ~f["uptrend"] & (d50 > d50.shift(10))
+    f["signs"] = (f["dflow"] > 0).astype(int) + (f["udr"] > UDR_MIN) + (f["surge"] > SURGE_MIN)
+    f["ok"], f["n5"], f["theme"] = ok, n5, theme
+    # theme delivery flow, ranked between themes
+    f["tflow"] = tf = group_flow(f, theme, MIN_THEME)
+    rk = tf.rank(axis=1, pct=True)
+    f["trank"] = pd.DataFrame({s: rk[theme[s]] if theme.get(s) in rk.columns else np.nan for s in C.columns}, index=C.index)
+    gate = ok & (f["uptrend"] | f["newtrend"]) & (f["trank"] >= THEME_MIN) & (f["rs"] >= RS_MIN) & (f["signs"] >= SIGNS_MIN) & ln.notna()
+    f["BO"] = gate & (C > top) & (C.shift() <= top) & (C > O) & (clv >= 0)
+    f["GR"] = gate & (C <= top) & (C >= top * NEAR) & (L.shift().rolling(10).min() >= bot * 1.005)
+    f["score"] = (f["rs"] + f["trank"]).where(f["BO"] | f["GR"])
+    return f
+
+
+def _groups(f, g: dict, least: int) -> pd.Series:
+    s = pd.Series({k: v for k, v in g.items() if v and k in f["c"].columns})
+    return s[s.map(s.value_counts()) >= least]
+
+
+def group_flow(f, g, least):
+    s = _groups(f, g, least)
+    a = _s((f["clv"] * f["dval"])[s.index].T.groupby(s).sum().T, 20)
+    return a / _s(f["dval"][s.index].T.groupby(s).sum().T, 20)
+
+
+def label(score, flow, rs1m, quadrant):
+    if flow is None or flow != flow:
+        return "Neutral"
+    if flow >= FLOW_DLV:
+        if score >= FLOW_IN and rs1m > 0:
+            return "Money in"
+        return "Early buying" if quadrant in ("Leading", "Improving") else "Neutral"
+    if score >= FLOW_IN:
+        return "Price only"
+    return "Money out" if score < FLOW_OUT and flow <= -FLOW_DLV else "Neutral"
+
+
+def group_rows(f, g, least, inst, mcap):
+    """One row per theme / industry with the flow score, now and 5 sessions ago."""
+    s = _groups(f, g, least)
+    flow = group_flow(f, g, least)
+    ret = f["c"].pct_change(fill_method=None)[s.index].clip(-.2, .2).T.groupby(s).mean().T.fillna(0)
+    lvl, n5 = (1 + ret).cumprod(), f["n5"]
+    rel = lvl.div(n5 / n5.iloc[0], axis=0) * 100
+    ratio = 100 + (rel / rel.rolling(50).mean() - 1) * 100
+    mom = 100 + (ratio / ratio.shift(10) - 1) * 100
+    v = f["dval"][s.index].T.groupby(s).sum().T
+    surge = _m(v, 10) / _m(v, 50).shift(10)
+    r1 = (lvl.pct_change(21).sub(n5.pct_change(21), axis=0)) * 100
+    r3 = (lvl.pct_change(63).sub(n5.pct_change(63), axis=0)) * 100
+
+    def at(i):
+        q = {k: ("Leading" if m >= 100 else "Weakening") if r >= 100 else ("Improving" if m >= 100 else "Lagging")
+             for k, r, m in zip(ratio.columns, ratio.iloc[i], mom.iloc[i])}
+        rk = (r1.iloc[i] + .5 * r3.iloc[i]).rank(pct=True)
+        sc = {k: round(100 * (.4 * rk[k] + .3 * min(1, max(0, .5 + (flow[k].iloc[i] if flow[k].iloc[i] == flow[k].iloc[i] else 0) * 5)) + .3 * QV[q[k]])) for k in rk.index}
+        return sc, q
+    now, quad = at(-1)
+    old, _ = at(-6)
+    c, d50, m1 = f["c"].iloc[-1], f["d50"].iloc[-1], f["m1"].iloc[-1] * 100
+    out = []
+    for k in now:
+        mem = list(s.index[s == k])
+        have = [x for x in mem if c[x] == c[x] and m1[x] == m1[x]]
+        liq = sorted((x for x in have if bool(f["ok"][x].iloc[-1])), key=lambda x: -(f["dflow"][x].iloc[-1] if f["dflow"][x].iloc[-1] == f["dflow"][x].iloc[-1] else -9))
+        pick = lambda xs: [{"s": x, "f": round(float(f["dflow"][x].iloc[-1]), 2), "m1": round(float(m1[x]), 1)} for x in xs]  # noqa: E731
+        net = round(sum(inst.get(x, {}).get("net", 0) for x in mem), 1)
+        out.append({"name": k, "n": len(have), "score": now[k], "chg5": now[k] - old[k], "flow": label(now[k], float(flow[k].iloc[-1]), float(r1[k].iloc[-1]), quad[k]),
+                    "dflow": _r(flow[k].iloc[-1], 3), "surge": _r(surge[k].iloc[-1], 2), "quad": quad[k], "m1": _r((lvl[k].iloc[-1] / lvl[k].iloc[-22] - 1) * 100, 1),
+                    "rs1m": _r(r1[k].iloc[-1], 1), "rs3m": _r(r3[k].iloc[-1], 1), "up": sum(m1[x] > 0 for x in have),
+                    "b50": round(100 * sum(c[x] > d50[x] for x in have) / len(have)) if have else None, "inst": net,
+                    "buy": pick(liq[:3]), "sell": pick(liq[::-1][:3]), "mcap": round(sum(mcap.get(x) or 0 for x in mem))})
+    return sorted(out, key=lambda x: -x["score"])
+
+
+def _r(v, k=2):
+    return None if v is None or v != v or abs(v) == float("inf") else round(float(v), k)
+
+
+# ---------------------------------------------------------------- bulk / block deals and foreign money by sector
+def inst_net(j, as_of: date, days=30) -> dict:
+    """Net institutional bulk / block buying per stock over the last 30 days, ₹ cr."""
+    out, since = {}, (as_of - timedelta(days=days)).isoformat()
+    if not j:
+        return out
+    ix = {c: i for i, c in enumerate(j["cols"])}
+    for r in j["rows"]:
+        if r[ix["date"]] < since or r[ix["type"]] not in ("FII", "DII", "Fund"):
+            continue
+        o = out.setdefault(r[ix["sym"]], {"net": 0.0, "by": {}})
+        v = (r[ix["value_cr"]] or 0) * (1 if r[ix["side"]] == "BUY" else -1)
+        o["net"] += v
+        o["by"][r[ix["client"]]] = o["by"].get(r[ix["client"]], 0) + v
+    for o in out.values():
+        o["net"] = round(o["net"], 1)
+        o["by"] = [[k, round(v, 1)] for k, v in sorted(o["by"].items(), key=lambda kv: -abs(kv[1]))[:3]]
+    return out
+
+
+def _num(t):
+    t = re.sub(r"[,\s]", "", t)
+    neg = t.startswith("(") or t.startswith("-")
+    t = t.strip("()-")
+    return (-1 if neg else 1) * float(t) if re.fullmatch(r"[\d.]+", t or "") else None
+
+
+def parse_fpi(page: str):
+    """({fortnight label: {sector: net equity ₹ cr}}, {sector: equity holdings ₹ cr}) from one NSDL report."""
+    rows = [[re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", c))).strip() for c in re.findall(r"<t[dh].*?</t[dh]>", r, re.S | re.I)]
+            for r in re.findall(r"<tr.*?</tr>", page, re.S | re.I)]
+    head = next(r for r in rows if sum("Net Investment" in c for c in r) == 2)
+    labels = [c.replace("Net Investment", "").strip() for c in head if "Net Investment" in c]
+    hdr = next(r for r in rows if len(r) > 60 and r[0].startswith("Sr"))
+    eq = [i for i, c in enumerate(hdr) if c == "Equity"]
+    width = (len(hdr) - 2) // 8          # 8 blocks: holdings, net, net, holdings, each in ₹ and US$
+    first = [2 + width * k for k in (2, 4, 6)]
+    if any(i not in eq for i in first):
+        raise ValueError("NSDL table layout changed")
+    net, auc = {labels[0]: {}, labels[1]: {}}, {}
+    for r in rows:
+        if len(r) == len(hdr) and re.fullmatch(r"\d+", r[0]):
+            net[labels[0]][r[1]], net[labels[1]][r[1]], auc[r[1]] = _num(r[first[0]]), _num(r[first[1]]), _num(r[first[2]])
+    if len(auc) < 15:
+        raise ValueError("NSDL table: too few sectors")
+    return net, auc
+
+
+def _label_date(t):
+    m = re.match(r"([A-Za-z]+)\s+\d+\s*-\s*(\d+),\s*(\d{4})", t)
+    return datetime.strptime(f"{m.group(1)[:3]} {m.group(2)} {m.group(3)}", "%b %d %Y").date().isoformat()
+
+
+def fii_sectors(n, path, jload, jsave, keep=8):
+    """Foreign investors' net equity buying per NSDL sector for the last `keep` fortnights."""
+    st = jload(path, {"net": {}, "auc": {}, "files": []})
+    try:
+        sel = n.get(NSDL + "Reports/FPI_Fortnightly_Selection.aspx", raw=True, tries=2).decode(errors="ignore")
+        opts = re.findall(r'value="~/(StaticReports/Fortnightly[^"]+)"', sel)[:keep]
+        for k, u in enumerate(opts):
+            if u in st["files"]:
+                continue
+            net, auc = parse_fpi(n.get(NSDL + u, raw=True, tries=2).decode(errors="ignore"))
+            for lb, v in net.items():        # each report also repeats (and may revise) the fortnight before
+                if _label_date(lb) not in st["net"] or k == 0:
+                    st["net"][_label_date(lb)] = {"label": lb, "v": v}
+            if k == 0:
+                st["auc"] = auc
+            st["files"] = (st["files"] + [u])[-30:]
+        st["net"] = dict(sorted(st["net"].items())[-keep:])
+        jsave(path, st)
+    except Exception as e:  # noqa: BLE001
+        log.warning("NSDL sector data: %s", e)
+        print(f"::warning title=FII money by sector::{type(e).__name__}: {e} (last saved figures kept)"[:300])
+    ds = sorted(st["net"])
+    if not ds:
+        return None
+    rows = []
+    for s in st["net"][ds[-1]]["v"]:
+        if s.lower() in ("sovereign", "others", "diversified"):
+            continue
+        v = [st["net"][d]["v"].get(s) for d in ds]
+        a = st["auc"].get(s)
+        l6 = [x for x in v[-6:] if x is not None]
+        rows.append({"name": s, "v": v, "last": v[-1], "sum6": round(sum(l6)) if l6 else None, "auc": a,
+                     "pct": round(v[-1] / a * 100, 2) if a and v[-1] is not None else None})
+    return {"labels": [st["net"][d]["label"] for d in ds], "to": ds[-1], "rows": sorted(rows, key=lambda r: -(r["last"] or 0))}
+
+
+# ---------------------------------------------------------------- ideas and their track record
+def plan(f, sym, kind):
+    """Entry, stop and risk for today's idea."""
+    x = lambda k: float(f[k][sym].iloc[-1])  # noqa: E731
+    entry = x("c") if kind == "BO" else x("top") * 1.002
+    stop = max(x("bot"), entry - TRAIL * x("atr"))
+    return entry, stop
+
+
+def walk(f, e: dict) -> dict:
+    """Result of one logged idea so far, worked out from the prices again each evening (same rules as the backtest)."""
+    c = f["c"].get(e["sym"])
+    d = pd.Timestamp(e["d"])
+    if c is None or d not in c.index:
+        return e
+    k = float(c[d]) / e["close"]                      # later split / bonus: bring the logged levels to today's units
+    top, bot = e["top"] * k, e["bot"] * k
+    o, h, l, a = (f[z][e["sym"]].to_numpy() for z in ("o", "h", "l", "atr"))
+    c, ix = c.to_numpy(), f["c"].index
+    i, n = ix.get_loc(d), len(ix)
+    e = {**e, "status": "waiting"}
+    st = None
+    if e["kind"] == "GR":
+        lv = top * 1.002
+        for q in range(i + 1, min(n, i + 1 + WAIT)):
+            if not np.isfinite(c[q]):
+                continue
+            if o[q] > lv * 1.03:
+                return {**e, "status": "missed", "x": str(ix[q].date())}
+            if h[q] >= lv:
+                st, ent = q, max(lv, o[q])
+                break
+            if c[q] < bot:
+                return {**e, "status": "no entry", "x": str(ix[q].date())}
+        if st is None:
+            return {**e, "status": "no entry" if n > i + WAIT else "waiting"}
+    else:
+        if i + 1 >= n or not np.isfinite(o[i + 1]):
+            return e
+        st, ent = i + 1, o[i + 1]
+    stop = max(bot, ent - TRAIL * a[i])
+    if stop >= ent:
+        return {**e, "status": "missed", "x": str(ix[st].date())}
+    risk, hi, last = ent - stop, ent, ent
+    n5 = f["n5"].to_numpy()
+
+    def res(q, px, status):
+        return {**e, "status": status, "in": str(ix[st].date()), "entry": round(ent, 2), "now": round(px, 2), "stop": round(stop, 2),
+                "net": round((px / ent - 1) * 100 - (COST if status != "open" else 0), 2), "r": round((px - ent) / risk, 2),
+                "vs": round((px / ent - n5[q] / n5[st - 1]) * 100, 2), "days": int(q - st + 1), "x": None if status == "open" else str(ix[q].date())}
+    for q in range(st, n):
+        if not np.isfinite(c[q]):
+            continue
+        if q - st >= MAX_DAYS:
+            return res(q - 1, last, "time")
+        if l[q] <= stop:
+            return res(q, stop if q == st else min(o[q], stop), "stopped")
+        last, hi = c[q], max(hi, c[q])
+        stop = max(stop, hi - TRAIL * a[q])
+    return res(n - 1, last, "open")
+
+
+def record(f, ideas, path, jload, jsave):
+    logd = jload(path, [])
+    day = str(f["c"].index[-1].date())
+    logd = [e for e in logd if e["d"] != day]         # a second run on the same evening replaces that day's list
+    logd = [walk(f, e) if e.get("status") in ("waiting", "open", None) else e for e in logd]
+    busy = {e["sym"] for e in logd if e.get("status") in ("waiting", "open")}
+    for x in ideas:
+        x["known"] = x["sym"] in busy
+        if not x["known"]:
+            logd.append({"d": day, "sym": x["sym"], "kind": x["kind"], "theme": x["theme"], "close": x["close"], "top": x["top"], "bot": x["bot"], "status": "waiting"})
+    jsave(path, logd)
+    done = [e for e in logd if e.get("status") in ("stopped", "time")]
+    s = {"logged": len(logd), "waiting": sum(e["status"] == "waiting" for e in logd), "open": sum(e["status"] == "open" for e in logd), "done": len(done)}
+    if done:
+        s.update({"win": round(100 * sum(e["net"] > 0 for e in done) / len(done)), "net": round(sum(e["net"] for e in done) / len(done), 2),
+                  "vs": round(sum(e["vs"] for e in done) / len(done), 2)})
+    return {"stats": s, "rows": sorted(logd, key=lambda e: e["d"], reverse=True)[:150]}
+
+
+# ---------------------------------------------------------------- one call from the collector
+def compute(T, n5, theme, basic, inst, names, mcap, hold):
+    f = measures(T, n5, theme)
+    last = {k: f[k].iloc[-1] for k in ("c", "dflow", "udr", "surge", "rs", "m1", "m3", "val", "signs", "ok", "uptrend", "newtrend", "BO", "GR", "score",
+                                       "top", "bot", "len", "vr", "trank", "d50", "d200", "atr")}
+    stocks = []
+    for s in f["c"].columns[last["ok"].fillna(False).to_numpy(dtype=bool)]:
+        i, h = inst.get(s), hold.get(s) or {}
+        dl = last["dflow"][s]
+        # accumulation score: delivery flow 40, up / down delivery 25, delivery surge 15, institutions' deals 20
+        nx = 0.0 if not i or not mcap.get(s) else i["net"] / mcap[s] * 100
+        u = last["udr"][s] if last["udr"][s] == last["udr"][s] else 1
+        g = last["surge"][s] if last["surge"][s] == last["surge"][s] else 1
+        clamp = lambda v: max(0.0, min(1.0, v))  # noqa: E731
+        acc = 40 * clamp(.5 + dl * 2) + 25 * clamp(.5 + (u - 1) / 2) + 15 * clamp((g - .6) / 1.2) + 20 * clamp(.5 + nx)
+        stocks.append({"sym": s, "name": names.get(s) or "", "theme": theme.get(s), "ind": basic.get(s), "acc": round(acc), "dflow": _r(dl), "udr": _r(u), "surge": _r(g),
+                       "inst": i["net"] if i else None, "by": i["by"] if i else None, "fii": h.get("fii_chg"), "dii": h.get("dii_chg"), "m1": _r(last["m1"][s] * 100, 1), "m3": _r(last["m3"][s] * 100, 1),
+                       "rs": round(last["rs"][s] * 100) if last["rs"][s] == last["rs"][s] else None, "close": _r(last["c"][s]), "mcap": round(mcap[s]) if mcap.get(s) else None,
+                       "trend": "Uptrend" if last["uptrend"][s] else "New trend" if last["newtrend"][s] else "Below" if last["c"][s] < last["d200"][s] else "Mixed"})
+    stocks.sort(key=lambda x: -x["acc"])
+    by = {x["sym"]: x for x in stocks}
+    ideas = []
+    for s in last["score"].dropna().sort_values(ascending=False).index[:TOP_N]:
+        kind = "BO" if last["BO"][s] else "GR"
+        entry, stop = plan(f, s, kind)
+        x, w = by[s], []
+        why = [f"{int(last['len'][s])}-session base, {(last['top'][s] / last['bot'][s] - 1) * 100:.0f}% wide ({last['bot'][s]:,.2f} to {last['top'][s]:,.2f})",
+               "closed above the base today" + (f" on {last['vr'][s]:.1f}x usual volume" if last["vr"][s] == last["vr"][s] else "") if kind == "BO"
+               else f"{(last['top'][s] / last['c'][s] - 1) * 100:.1f}% below the top of the base; the last 10 lows held above the base low",
+               "in an uptrend: above a rising 200-day average" if last["uptrend"][s] else "new uptrend forming: back above the 50 and 200-day averages"]
+        signs = []
+        if last["dflow"][s] > 0:
+            signs.append(f"delivery money flow +{last['dflow'][s]:.2f}")
+        if last["udr"][s] > UDR_MIN:
+            signs.append(f"{last['udr'][s]:.1f}x more delivered on up days than down days")
+        if last["surge"][s] > SURGE_MIN:
+            signs.append(f"delivery {last['surge'][s]:.1f}x its usual level")
+        why.append("accumulation: " + ", ".join(signs))
+        if x["inst"]:
+            (why if x["inst"] > 0 else w).append(f"institutions net {'bought' if x['inst'] > 0 else 'sold'} ₹{abs(x['inst']):,.0f} cr in bulk/block deals (30 days)")
+        risk = (entry - stop) / entry * 100
+        if kind == "BO" and last["vr"][s] == last["vr"][s] and last["vr"][s] < 1:
+            w.append("breakout volume below average")
+        if risk > 12:
+            w.append(f"wide stop ({risk:.0f}%): use a smaller size")
+        if last["c"][s] > last["d50"][s] * 1.15:
+            w.append("already 15%+ above its 50-day average")
+        ideas.append({"sym": s, "name": x["name"], "theme": theme.get(s), "ind": basic.get(s), "kind": kind, "trend": x["trend"], "close": _r(last["c"][s]), "entry": _r(entry), "stop": _r(stop),
+                      "risk": _r(risk, 1), "top": _r(last["top"][s]), "bot": _r(last["bot"][s]), "len": int(last["len"][s]), "rs": x["rs"], "acc": x["acc"],
+                      "score": round(last["score"][s] * 50), "why": why, "warn": w, "mcap": x["mcap"]})
+    return f, stocks, ideas
+
+
+def build(n, data_dir, cache_dir, jload, jsave, last: date, names, mcap, hold, flows):
+    rows, lookup = industry.load_themes()
+    info = jload(os.path.join(cache_dir, "industry.json"), {})
+    T, n5 = load(n, last, (jload(os.path.join(data_dir, "corp_actions.json"), {}) or {}).get("a") or {})
+    if len(T["close"]) < 260 or T["close"].shape[1] < 400:
+        raise RuntimeError(f"price history too short: {T['close'].shape}")
+    theme = {s: industry.theme_of(info.get(s), None, lookup) for s in T["close"].columns}
+    basic = {s: (info.get(s) or {}).get("basic") for s in T["close"].columns}
+    as_of = T["close"].index[-1].date()
+    inst = inst_net(jload(os.path.join(data_dir, "inst_deals.json"), None), as_of)
+    f, stocks, ideas = compute(T, n5, theme, basic, inst, names, mcap, hold)
+    rec = record(f, ideas, os.path.join(cache_dir, "moneyflow_log.json"), jload, jsave)
+    cash = [(d, (v.get("cash") or {})) for d, v in sorted(flows.items()) if v.get("cash") and d <= as_of.isoformat()]
+
+    def tot(who, k):
+        v = [x[who]["net"] if isinstance(x.get(who), dict) else x.get(who) for _, x in cash[-k:]]
+        v = [y for y in v if y is not None]
+        return round(sum(v)) if v else None
+    out = {"as_of": as_of.isoformat(), "stocks_scanned": len(stocks), "themes": group_rows(f, theme, MIN_THEME, inst, mcap),
+           "industries": group_rows(f, basic, MIN_IND, inst, mcap), "stocks": stocks, "ideas": ideas, "record": rec,
+           "fii": fii_sectors(n, os.path.join(cache_dir, "fii_sector.json"), jload, jsave),
+           "cash": {"fii5": tot("fii", 5), "fii20": tot("fii", 20), "dii5": tot("dii", 5), "dii20": tot("dii", 20), "days": len(cash[-20:])},
+           "n500_above200": bool(n5.iloc[-1] > n5.tail(200).mean())}
+    th = {t["name"]: t for t in out["themes"]}
+    for i in ideas:
+        t = th.get(i["theme"])
+        i["tlabel"], i["tscore"] = (t["flow"], t["score"]) if t else (None, None)
+    jsave(os.path.join(data_dir, "moneyflow.json"), out)
+    print(f"::notice title=Money flow::{as_of}: {len(stocks)} stocks, {len(out['themes'])} themes, {len(ideas)} ideas, FII sector data to {(out['fii'] or {}).get('to')}")
+    return out

@@ -409,3 +409,25 @@ details.method ul { padding-left: 18px; }
 .scr-mode .seg button { font-size: 13px; }
 .scr-desc { font-size: 12px; flex: 1 1 260px; }
 .scr label.scr-chk input[type=checkbox] { width: auto; min-height: auto; accent-color: var(--accent); margin: 0; cursor: pointer; }
+
+/* Money Flow tab */
+.mf-early { color: var(--accent); background: color-mix(in srgb, var(--accent) 13%, transparent); }
+.mf-price { color: var(--t-Rating); background: color-mix(in srgb, var(--t-Rating) 15%, transparent); }
+.mftiles { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.mftile { cursor: default; } .mftile .l { white-space: normal; }
+.mfcols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 10px; }
+.mfcol { border-top: 4px solid var(--line); } .mfcol.in { border-top-color: var(--up); } .mfcol.out { border-top-color: var(--down); }
+.mfcol h4 { margin: 0 0 4px; font-size: 16px; }
+.mfcol ul { list-style: none; margin: 0; padding: 0; } .mfcol li { padding: 8px 0; border-top: 1px solid var(--line); } .mfcol li:first-child { border-top: 0; }
+.mfline { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; } .mfline .vtag { font-size: 11.5px; padding: 1px 8px; }
+.mfsc { margin-left: auto; font-weight: 600; white-space: nowrap; }
+.mfsub { font-size: 12.5px; color: var(--muted); margin-top: 3px; } .mfsub .sym { color: var(--ink); }
+.mfideas { grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
+.mfidea .thead { align-items: center; } .mfrank { font-size: 12px; font-weight: 600; background: var(--ink); color: var(--panel); border-radius: 4px; padding: 1px 6px; }
+.mfgroup { margin: 6px 0; font-size: 13.5px; } .mfgroup .vtag { font-size: 11px; padding: 1px 7px; }
+.mflv { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; } .mflv div { background: var(--bg); border-radius: 6px; padding: 6px 8px; }
+.mflv span { display: block; font-size: 11.5px; color: var(--muted); } .mflv b { font-family: var(--mono); font-size: 14px; font-weight: 500; }
+.mfwhy { margin: 8px 0; padding-left: 17px; font-size: 13px; line-height: 1.45; } .mfwarn { color: var(--t-Rating); }
+.mfban { margin-bottom: 10px; border-left: 4px solid var(--t-Rating); }
+#tab-flow .grid td .vtag { font-size: 11.5px; padding: 1px 8px; } #tab-flow h3 { margin-top: 24px; }
+@media (max-width: 760px) { .mfcols { grid-template-columns: 1fr; } .mftiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .mfideas { grid-template-columns: 1fr; } }

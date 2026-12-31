@@ -1447,6 +1447,123 @@ async function renderIdeas() {
   $("#ideaRecord").innerHTML = recordHtml(d.record, d.as_of);
 }
 
+// ---------- Money Flow tab (collector/moneyflow.py) ----------
+let mfLoad;
+const loadMf = () => mfLoad || (mfLoad = getJSON("data/moneyflow.json?" + Date.now()).catch((e) => { mfLoad = null; throw e; }));
+const MF_CLS = { "Money in": "vb1", "Early buying": "mf-early", "Price only": "mf-price", "Money out": "vr1" };
+const mfTag = (f) => `<span class="vtag ${MF_CLS[f] || "vdim"}">${esc(f)}</span>`;
+const mfChg = (v) => v == null ? '<span class="dim">–</span>' : v > 0 ? `<span class="up">▲ ${v}</span>` : v < 0 ? `<span class="down">▼ ${-v}</span>` : '<span class="dim">no change</span>';
+const mfFlow = (v) => v == null ? '<span class="dim">–</span>' : `<span class="${v > 0 ? "up" : v < 0 ? "down" : "dim"}">${v > 0 ? "+" : ""}${v.toFixed(2)}</span>`;
+const mfSyms = (l) => l && l.length ? l.map((x) => `<span class="sym" data-sym="${esc(x.s)}">${esc(x.s)}</span> ${pct(x.m1)}`).join(", ") : '<span class="dim">–</span>';
+const mfTimes = (v) => v == null ? '<span class="dim">–</span>' : `${v.toFixed(1)}×`;
+const mfInst = (v) => v ? netv(v) : '<span class="dim">–</span>';
+const MF_COLS = [
+  { key: "name", label: "Group", l: 1, f: (r) => `<b>${esc(r.name)}</b><span class="name">${r.n} stocks</span>` },
+  { key: "score", label: "Flow score", f: (r) => ptsBar(r.score, 100) },
+  { key: "chg5", label: "vs 1 week ago", f: (r) => mfChg(r.chg5) },
+  { key: "flow", label: "Money", l: 1, f: (r) => mfTag(r.flow) },
+  { key: "dflow", label: "Delivery flow", f: (r) => mfFlow(r.dflow) },
+  { key: "surge", label: "Delivery vs usual", f: (r) => mfTimes(r.surge) },
+  { key: "quad", label: "Rotation", l: 1 },
+  { key: "rs1m", label: "vs Nifty 500, 1m", f: (r) => pct(r.rs1m) },
+  { key: "rs3m", label: "3m", f: (r) => pct(r.rs3m) },
+  { key: "up", label: "Stocks up 1m", f: (r) => `${r.up} of ${r.n}`, sv: (r) => r.n ? r.up / r.n : null },
+  { key: "inst", label: "Bulk/block net ₹cr, 30d", f: (r) => mfInst(r.inst) },
+  { key: "buy", label: "Most accumulated", l: 1, f: (r) => mfSyms(r.buy), sv: (r) => r.name },
+];
+const MF_SCOLS = [
+  { key: "sym", label: "Stock", l: 1, f: (r) => `${symLink(r.sym)}<span class="name">${esc(r.name)}</span>`, sv: (r) => r.sym },
+  { key: "ind", label: "Theme / industry", l: 1, f: (r) => `${esc(r.theme || "–")}<span class="name">${esc(r.ind || "")}</span>`, sv: (r) => r.theme || "" },
+  { key: "acc", label: "Accumulation", f: (r) => ptsBar(r.acc, 100) },
+  { key: "dflow", label: "Delivery flow", f: (r) => mfFlow(r.dflow) },
+  { key: "udr", label: "Up ÷ down delivery", f: (r) => mfTimes(r.udr) },
+  { key: "surge", label: "Delivery vs usual", f: (r) => mfTimes(r.surge) },
+  { key: "inst", label: "Institutions net ₹cr, 30d", f: (r) => r.inst ? `<span title="${esc((r.by || []).map(([c, v]) => `${c}: ₹${cr(v)} cr`).join("\n"))}">${netv(r.inst)}</span>` : '<span class="dim">–</span>' },
+  { key: "fii", label: "FII stake pp, last qtr", f: (r) => pp(r.fii) },
+  { key: "dii", label: "DII stake pp, last qtr", f: (r) => pp(r.dii) },
+  { key: "m1", label: "1m", f: (r) => pct(r.m1) },
+  { key: "m3", label: "3m", f: (r) => pct(r.m3) },
+  { key: "rs", label: "Strength rank", f: (r) => r.rs ?? "–" },
+  { key: "trend", label: "Trend", l: 1, f: (r) => r.trend === "Below" ? '<span class="dim">Below 200-day</span>' : esc(r.trend) },
+  { key: "mcap", label: "MCap ₹cr", f: (r) => cr(r.mcap) },
+];
+function mfList(title, cls, rows, key, none) {
+  return `<div class="tcard mfcol ${cls}"><h4>${title}</h4>` + (rows.length ? `<ul>` + rows.map((r) => `<li>
+    <div class="mfline"><b>${esc(r.name)}</b>${mfTag(r.flow)}<span class="mfsc">${r.score} ${mfChg(r.chg5)}</span></div>
+    <div class="mfsub">Delivery flow ${mfFlow(r.dflow)} · ${pct(r.rs1m)} vs Nifty 500 in 1 month · ${r.up} of ${r.n} stocks up${r.inst ? ` · bulk/block ${netv(r.inst)} cr` : ""}</div>
+    <div class="mfsub">${key === "buy" ? "Most accumulated" : "Most sold"}: ${mfSyms(r[key])}</div></li>`).join("") + "</ul>" : `<p class="note">${none}</p>`) + "</div>";
+}
+function mfIdea(x, i) {
+  const bo = x.kind === "BO";
+  return `<div class="tcard mfidea">
+    <div class="thead"><span><span class="mfrank">#${i + 1}</span> ${symLink(x.sym)}</span><span class="vtag ${bo ? "vb2" : "mf-early"}">${bo ? "Breakout" : "Getting ready"}</span></div>
+    <div class="tsub">${esc(x.name || "")}</div>
+    <div class="mfgroup"><b>${esc(x.ind || x.theme || "")}</b> <span class="dim">${esc(x.theme || "")}</span> ${x.tlabel ? mfTag(x.tlabel) : ""}</div>
+    <div class="mflv"><div><span>Close</span><b>${inr(x.close, 2)}</b></div><div><span>${bo ? "Entry: next open" : "Entry above"}</span><b>${bo ? "~" : ""}${inr(x.entry, 2)}</b></div>
+      <div><span>First stop</span><b class="down">${inr(x.stop, 2)}</b><span>risk ${inr(x.risk, 1)}%</span></div></div>
+    <ul class="mfwhy">${x.why.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>
+    ${x.warn.length ? `<ul class="mfwhy mfwarn">${x.warn.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}
+    <div class="tsub">${esc(x.trend)} · strength rank ${x.rs} · accumulation ${x.acc}/100 · MCap ₹${cr(x.mcap)} cr${x.known ? " · already in the track record" : ""}</div></div>`;
+}
+const MF_ST = { waiting: "Waiting for entry", open: "Open", stopped: "Stopped", time: "90 sessions over", missed: "Skipped: gapped too far", "no entry": "Never broke out" };
+function mfRecordHtml(rec) {
+  const s = rec?.stats || {};
+  if (!s.logged) return '<p class="note">The record starts with the first list of ideas.</p>';
+  const body = (rec.rows || []).map((e) => `<tr><td>${symLink(e.sym)}<span class="name">${e.kind === "BO" ? "Breakout" : "Getting ready"}</span></td><td class="l">${shortDate(e.d)}</td><td class="l">${esc(MF_ST[e.status] || e.status)}</td>
+    <td>${e.entry ? inr(e.entry, 2) : "–"}</td><td>${e.now ? inr(e.now, 2) : "–"}</td><td>${e.stop ? inr(e.stop, 2) : "–"}</td><td>${pct(e.net)}</td><td>${pct(e.vs)}</td><td>${e.days ?? "–"}</td></tr>`).join("");
+  return `<p class="note">${s.logged} logged: ${s.waiting} waiting, ${s.open} open, ${s.done} finished.${s.done ? ` Finished ones: ${s.win}% won, average ${pct(s.net)} after 0.3% costs, ${pct(s.vs)} against the Nifty 500.` : " Results will show here as ideas finish."}${s.done && s.done < 30 ? " Too few to judge yet (wait for 30 or more)." : ""}</p>
+    <details class="more"><summary>Show the log, with today's trailing stops</summary><div class="tablewrap"><table class="grid"><thead><tr><th class="l">Stock</th><th class="l">Listed</th><th class="l">Now</th><th>Entry ₹</th><th>Last / exit ₹</th><th>Stop ₹</th><th>Result</th><th>vs Nifty 500</th><th>Sessions</th></tr></thead><tbody>${body}</tbody></table></div></details>`;
+}
+async function renderFlow() {
+  let d;
+  try { d = await loadMf(); } catch (e) { $("#mfTop").innerHTML = '<div class="empty">No money flow data yet: it is built with the end-of-day refresh.</div>'; return; }
+  S.mfView = S.mfView || "themes"; S.mfSide = S.mfSide || "acc";
+  const c = d.cash || {};
+  const tile = (n, l) => `<div class="tile mftile"><div class="n">${n}</div><div class="l">${l}</div></div>`;
+  $("#mfTop").innerHTML = `<p class="note">As of ${niceDate(d.as_of)} · ${d.stocks_scanned} stocks with enough trading · rebuilt after each market close</p>
+    <div class="tiles mftiles">${tile(netv(c.fii5), "FII cash, last 5 sessions ₹cr")}${tile(netv(c.fii20), `FII cash, last ${c.days || 20} sessions ₹cr`)}${tile(netv(c.dii5), "DII cash, last 5 sessions ₹cr")}${tile(netv(c.dii20), `DII cash, last ${c.days || 20} sessions ₹cr`)}</div>`;
+  const pickSeg = (el, opts, key) => { $(el).innerHTML = opts.map(([v, l]) => `<button data-v="${v}" class="${S[key] === v ? "on" : ""}">${l}</button>`).join("");
+    $(el).querySelectorAll("button").forEach((b) => b.onclick = () => { S[key] = b.dataset.v; render(); }); };
+  pickSeg("#mfView", [["themes", `Themes (${d.themes.length})`], ["industries", `Industries (${d.industries.length})`]], "mfView");
+  const g = d[S.mfView];
+  $("#mfNote").innerHTML = "<b>Money in</b> = ahead of the Nifty 500 and bought for delivery. <b>Early buying</b> = delivery buying has started, the price is not ahead yet. <b>Price only</b> = price is strong but delivery does not confirm. <b>Money out</b> = weak and sold. The number is the flow score (0–100), the arrow its change in a week.";
+  const inn = g.filter((r) => r.flow === "Money in" || r.flow === "Early buying").slice(0, 8), out = g.filter((r) => r.flow === "Money out").sort((a, b) => a.score - b.score).slice(0, 8);
+  $("#mfCols").innerHTML = mfList("Money coming in", "in", inn, "buy", "No group has clear delivery buying now.") + mfList("Money leaving", "out", out, "sell", "No group shows clear selling now.");
+  $("#mfAllSum").textContent = `See all ${g.length} ${S.mfView} in a table (sortable)`;
+  table($("#mfTable"), "mfg", MF_COLS, g, ["score", false]);
+  // ideas
+  const by = {}; d.ideas.forEach((x) => { by[x.theme] = (by[x.theme] || 0) + 1; });
+  const big = Object.entries(by).sort((a, b) => b[1] - a[1])[0];
+  $("#mfIdeaHead").textContent = d.ideas.length === 10 ? "Top 10 tradable ideas" : `Tradable ideas (${d.ideas.length} qualify today, 10 at most)`;
+  $("#mfIdeaNote").innerHTML = `<p class="note">From themes with better money flow, showing accumulation, and breaking out of (or close to breaking out of) a base of 20+ sessions. <b>Treat this as a watchlist, not a proven system:</b> in the backtest (Aug 2024 to Dec 2026) it beat random stocks and the Nifty 500, but only about broke even after costs.</p>
+    ${big && big[1] >= 4 ? `<div class="regime mfban">${big[1]} of the ${d.ideas.length} are in ${esc(big[0])}: they will tend to move together, so treat them as one bet when you size.</div>` : ""}
+    ${d.n500_above200 ? "" : '<div class="regime mfban">The Nifty 500 is below its 200-day average.</div>'}`;
+  $("#mfIdeas").innerHTML = d.ideas.map(mfIdea).join("") || '<div class="empty">No stock qualifies today.</div>';
+  $("#mfRecord").innerHTML = mfRecordHtml(d.record);
+  // stocks
+  pickSeg("#mfSide", [["acc", "Accumulating"], ["sell", "Being sold"], ["all", "All"]], "mfSide");
+  const sel = $("#mfTheme"), cur = sel.value;
+  sel.innerHTML = '<option value="">All themes</option>' + [...new Set(d.stocks.map((x) => x.theme).filter(Boolean))].sort().map((t) => `<option${t === cur ? " selected" : ""}>${esc(t)}</option>`).join("");
+  const q = $("#mfQ").value.trim().toLowerCase();
+  const rows = d.stocks.filter((x) => (S.mfSide === "all" || (S.mfSide === "acc" ? x.acc >= 65 : x.acc <= 35)) && (!sel.value || x.theme === sel.value) && (!$("#mfInst").checked || x.inst) &&
+    (!q || x.sym.toLowerCase().includes(q) || x.name.toLowerCase().includes(q) || (x.ind || "").toLowerCase().includes(q)));
+  if (S.mfLast !== S.mfSide) { S.sort.mfs = { key: "acc", asc: S.mfSide === "sell" }; S.mfLast = S.mfSide; }
+  $("#mfStockNote").textContent = `${rows.length} stocks${rows.length > 100 ? ", first 100 shown" : ""}. ${S.mfSide === "acc" ? "Accumulation score 65 or more." : S.mfSide === "sell" ? "Accumulation score 35 or less." : ""} Accumulation alone did not predict better returns in the backtest: use it with the theme and the chart.`;
+  const st = S.sort.mfs, col = MF_SCOLS.find((x) => x.key === st.key) || MF_SCOLS[2], val = col.sv || ((r) => r[col.key]);
+  const top = rows.slice().sort((a, b) => { const x = val(a), y = val(b); if (x == null) return y == null ? 0 : 1; if (y == null) return -1; return (typeof x === "string" ? x.localeCompare(y) : x - y) * (st.asc ? 1 : -1); }).slice(0, 100);
+  table($("#mfStocks"), "mfs", MF_SCOLS, top, ["acc", false]);
+  // FII by sector (NSDL)
+  const f = d.fii;
+  if (!f) { $("#mfFiiNote").textContent = "NSDL's fortnightly figures could not be read yet."; $("#mfFii").innerHTML = ""; return; }
+  const n = f.labels.length, k = Math.min(6, n);
+  $("#mfFiiNote").textContent = `Net equity bought or sold by foreign investors, ₹ crore, as published by NSDL every fortnight. This is actual money, not an estimate, but it comes about a week late. Latest: ${f.labels[n - 1]}.`;
+  const lab = (t) => t.replace(/^([A-Za-z]{3})[a-z]*/, "$1").replace(/, \d{4}$/, "");
+  const cols = [{ key: "name", label: "NSDL sector", l: 1, f: (r) => `<b>${esc(r.name)}</b>` }];
+  for (let i = n - 1; i >= Math.max(0, n - 4); i--) cols.push({ key: "v" + i, label: lab(f.labels[i]), f: (r) => netv(r.v[i]), sv: (r) => r.v[i] });
+  cols.push({ key: "sum6", label: `Last ${k} fortnights`, f: (r) => netv(r.sum6) }, { key: "pct", label: "Latest as % of holdings", f: (r) => r.pct == null ? "–" : `<span class="${r.pct >= 0 ? "up" : "down"}">${r.pct > 0 ? "+" : ""}${r.pct.toFixed(2)}%</span>` }, { key: "auc", label: "Holdings ₹cr", f: (r) => cr(r.auc) });
+  table($("#mfFii"), "mff", cols, f.rows, ["v" + (n - 1), false]);
+}
+
 // ---------- router ----------
 function currentTab() { return (location.hash.slice(1).split("/")[0]) || "today"; }
 let rendering = 0;
@@ -1466,6 +1583,7 @@ async function render() {
     else if (tab === "fii") await renderFii();
     else if (tab === "news") await renderNews();
     else if (tab === "adding") await renderAdding();
+    else if (tab === "flow") await renderFlow();
     else if (tab === "results") await renderResults(day);
     else if (tab === "holdings") await renderHoldings(day);
     else if (tab === "deals") renderDeals(day);
@@ -1498,8 +1616,8 @@ async function init() {
   $("#dateSel").onchange = () => { S.date = $("#dateSel").value; S.tag = null; render(); };
   $("#prevDay").onclick = () => { const i = dates.indexOf(S.date); if (i < dates.length - 1) { S.date = dates[i + 1]; $("#dateSel").value = S.date; render(); } };
   $("#nextDay").onclick = () => { const i = dates.indexOf(S.date); if (i > 0) { S.date = dates[i - 1]; $("#dateSel").value = S.date; render(); } };
-  ["#todayQ", "#resQ", "#holdQ", "#dealQ", "#addQ", "#newsQ", "#ideaQ"].forEach((s) => $(s).addEventListener("input", render));
-  ["#showOther", "#resCap", "#resVerdict", "#holdMin", "#instOnly", "#dealSide", "#addSide", "#addMin", "#ideaTheme", "#ideaLabel"].forEach((s) => $(s).addEventListener("change", render));
+  ["#todayQ", "#resQ", "#holdQ", "#dealQ", "#addQ", "#newsQ", "#ideaQ", "#mfQ"].forEach((s) => $(s).addEventListener("input", render));
+  ["#showOther", "#resCap", "#resVerdict", "#holdMin", "#instOnly", "#dealSide", "#addSide", "#addMin", "#ideaTheme", "#ideaLabel", "#mfTheme", "#mfInst"].forEach((s) => $(s).addEventListener("change", render));
   $("#stockQ").addEventListener("change", () => goToStock($("#stockQ").value));
   scrRestore();
   $$("#scrMode button").forEach((b) => { b.onclick = () => { scrSetMode(b.dataset.mode); scrSave(scrRead()); }; });

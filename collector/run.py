@@ -633,6 +633,28 @@ def run_ideas(c: Collector, industry_minutes=6.0, profile_minutes=8.0, ideas_too
         print(f"::warning title=Company profiles::{type(e).__name__}: {e}"[:400])
 
 
+def run_moneyflow(c: Collector):
+    """Money Flow tab (moneyflow.json); needs the end-of-day prices."""
+    try:
+        import moneyflow
+        fund, hold = {}, {}
+        fdir, hdir = os.path.join(DATA, "fund"), os.path.join(DATA, "holdings")
+        for f in sorted(os.listdir(fdir)) if os.path.isdir(fdir) else []:
+            if f.endswith(".json") and f != "prices.json":
+                fund.update(jload(os.path.join(fdir, f), {}))
+        for f in sorted(os.listdir(hdir)) if os.path.isdir(hdir) else []:
+            if f.endswith(".json"):
+                hold.update(jload(os.path.join(hdir, f), {}).get("rows") or {})
+        close = c.close or (jload(os.path.join(fdir, "prices.json"), {}).get("p") or {})
+        mc = {s: r["sh"] * close[s] / 1e7 for s, r in fund.items() if r.get("sh") and close.get(s)}
+        last = date.fromisoformat(c.close_date) if c.close_date else datetime.now(IST).date()
+        moneyflow.build(c.n, DATA, CACHE, jload, jsave, last, {s: r.get("n") for s, r in fund.items()}, mc, hold,
+                        jload(os.path.join(DATA, "flows.json"), {}))
+    except Exception as e:  # noqa: BLE001
+        log.exception("money flow failed")
+        print(f"::warning title=Money flow::could not build the tab: {type(e).__name__}: {e}"[:400])
+
+
 def send_email(d: date, day, force=False):
     import mailer
     fl = jload(os.path.join(DATA, "flows.json"), {})
@@ -683,6 +705,7 @@ def auto_refresh(c: Collector, a):
         run_fund(c, day.get("results") or [], a.fund_minutes)
     if mode == "eod":
         run_ideas(c, a.industry_minutes, a.profile_minutes)
+        run_moneyflow(c)
     state = jload(state_path, {})
     state["refreshes"] = (state.get("refreshes", []) + [key])[-60:]
     state["last_refresh"] = {"date": d.isoformat(), "mode": mode, "at": datetime.now(IST).isoformat(timespec="minutes")}
@@ -709,6 +732,7 @@ def main():
     ap.add_argument("--series-only", action="store_true", help="only add quarter series to stored fundamentals (no downloads)")
     ap.add_argument("--industry-probe", help="comma-separated symbols: test where NSE publishes industry (testing)")
     ap.add_argument("--ideas-only", action="store_true", help="only rebuild the Ideas tab (and look up missing industries)")
+    ap.add_argument("--moneyflow-only", action="store_true", help="only rebuild the Money Flow tab")
     ap.add_argument("--industry-minutes", type=float, default=6, help="minutes for looking up stock industries")
     ap.add_argument("--history-only", action="store_true", help="only fill daily prices and EPS history (Price & P/E chart)")
     ap.add_argument("--history-minutes", type=float, default=150, help="minutes for --history-only")
@@ -787,6 +811,10 @@ def main():
         c.load_close(date.fromisoformat(a.date) if a.date else today)
         run_ideas(c, 0, a.profile_minutes, ideas_too=False)
         return
+    if a.moneyflow_only:
+        c.load_close(date.fromisoformat(a.date) if a.date else today)
+        run_moneyflow(c)
+        return
     if a.ideas_only:
         d = date.fromisoformat(a.date) if a.date else today
         c.load_close(d)
@@ -833,6 +861,8 @@ def main():
     c.budget = Budget(a.fund_minutes + 5)
     run_fund(c, day.get("results") or [], a.fund_minutes)
     run_ideas(c, a.industry_minutes, a.profile_minutes)
+    if d == today or c.close_date == d.isoformat():
+        run_moneyflow(c)
     rebuild_index()
     if a.email and not a.force_email and datetime.now(IST).hour < 19:
         log.info("before 7 PM IST: collected, email left for a later run")
