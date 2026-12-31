@@ -185,6 +185,43 @@ def ideas_block(day):
     return section(f"💡 Investment ideas: {len(new)} new, {len(dropped)} dropped", body)
 
 
+def moneyflow_block(day):
+    """Money Flow tab: ideas that are new today, and earlier "getting ready" ones that broke out today."""
+    try:
+        import json
+        root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+        with open(os.path.join(root, "site", "data", "moneyflow.json")) as f:
+            mf = json.load(f)
+        with open(os.path.join(root, "cache", "moneyflow_log.json")) as f:
+            logged = json.load(f)
+    except Exception:
+        return ""
+    d = day["date"]
+    if mf.get("as_of") != d:          # holiday, or the tab was not rebuilt for this day
+        return ""
+    ideas = mf.get("ideas") or []
+    new = sorted((x for x in ideas if not x.get("known")), key=lambda x: x["kind"] != "BO")
+    hit = [r for r in logged if r["kind"] == "GR" and r.get("in") == d]
+    themes = [t["name"] for t in mf.get("themes") or [] if t.get("flow") == "Money in"][:5]
+    out = f'<p style="margin:0 0 6px;font-size:13px"><b>Money in:</b> {e(", ".join(themes) or "no theme today")}</p>'
+    if hit:
+        rows = [[f'<b>{e(r["sym"])}</b>', e(r.get("theme") or "–"), f'{r["entry"]:,.2f}', f'{r["now"]:,.2f}',
+                 f'{r["stop"]:,.2f}' + (f' <span style="color:{RED}">(already hit)</span>' if r["status"] == "stopped" else ""), e(r["d"])] for r in hit]
+        out += "<p style='margin:8px 0 4px'><b>Broke out today (were getting ready)</b></p>" + table(
+            ["Stock", "Theme", "Entry level", "Last price", "Stop", "Listed on"], rows)
+    if new:
+        rows = [[f'<b>{e(x["sym"])}</b><br><span style="color:{GREY};font-size:11px">{e((x.get("name") or "")[:30])}</span>', e(x.get("theme") or "–"),
+                 f'<b style="color:{GREEN}">Breakout</b>' if x["kind"] == "BO" else "Getting ready", f'{x["close"]:,.2f}',
+                 ("" if x["kind"] == "BO" else "above ") + f'{x["entry"]:,.2f}', f'{x["stop"]:,.2f} ({x["risk"]:.0f}% risk)', f'{x["len"]} sessions'] for x in new]
+        out += "<p style='margin:10px 0 4px'><b>New today</b></p>" + table(["Stock", "Theme", "Type", "Close", "Entry", "Stop", "Base"], rows)
+    if not new and not hit:
+        out += '<p style="margin:0;font-size:13px">No new ideas and no breakouts today.</p>'
+    out += (f'<p style="margin:6px 0 0;color:{GREY};font-size:12px">A watchlist, not a proven system: in the backtest these ideas about broke even after costs, '
+            f'and "getting ready" stocks did worse than breakouts. <a href="{SITE}#flow" style="color:#1f4fd1">Reasons and track record</a></p>')
+    title = f"{len(new)} new idea{'s' if len(new) != 1 else ''}" + (f", {len(hit)} broke out" if hit else "")
+    return section(f"💰 Money Flow: {title}", out)
+
+
 def build(day):
     d = day["date"]
     ann = day.get("announcements", [])
@@ -261,6 +298,10 @@ def build(day):
     ib = ideas_block(day)
     if ib:
         parts.insert(pos, ib)
+        pos += 1
+    mb = moneyflow_block(day)
+    if mb:
+        parts.insert(pos, mb)
     if len(parts) == 1:
         parts.append("<p>No tagged events today.</p>")
 
