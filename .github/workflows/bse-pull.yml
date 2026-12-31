@@ -1,0 +1,35 @@
+name: BSE pull (no publishing)
+
+# Push to the branch "bse-pull": writes nothing to main; results go to the branch "bse-pull-out".
+on:
+  push:
+    branches: [bse-pull]
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 170
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - run: pip install -r requirements.txt
+      - run: python -u tests/bse_pull.py 2>&1 | tee /tmp/run.log
+      - name: Save results
+        if: always()
+        run: |
+          mkdir -p /tmp/res && cp -r /tmp/bpout/* /tmp/run.log /tmp/res/ || true
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git checkout -q --orphan bse-pull-out
+          git rm -rfq . > /dev/null
+          cp -r /tmp/res/* .
+          git add -A
+          git commit -qm "test $(date -u +%FT%TZ)"
+          git push -qf origin bse-pull-out
