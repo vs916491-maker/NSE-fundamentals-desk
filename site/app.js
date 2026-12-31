@@ -1469,7 +1469,7 @@ const MF_COLS = [
   { key: "rs3m", label: "3m", f: (r) => pct(r.rs3m) },
   { key: "up", label: "Stocks up 1m", f: (r) => `${r.up} of ${r.n}`, sv: (r) => r.n ? r.up / r.n : null },
   { key: "inst", label: "Bulk/block net ₹cr, 30d", f: (r) => mfInst(r.inst) },
-  { key: "buy", label: "Most accumulated", l: 1, f: (r) => mfSyms(r.buy), sv: (r) => r.name },
+  { key: "buy", label: "Most accumulated", l: 1, f: (r) => mfSyms((r.buy || []).filter((x) => x.f > 0)), sv: (r) => r.name },
 ];
 const MF_SCOLS = [
   { key: "sym", label: "Stock", l: 1, f: (r) => `${symLink(r.sym)}<span class="name">${esc(r.name)}</span>${r.u ? `<span class="mfu">${esc(r.u)}</span>` : ""}`, sv: (r) => r.sym },
@@ -1491,8 +1491,8 @@ const mfAlso = (l) => (l || []).map((x) => `<span class="sym" data-sym="${esc(x.
 function mfList(title, cls, rows, key, none) {
   return `<div class="tcard mfcol ${cls}"><h4>${title}</h4>` + (rows.length ? `<ul>` + rows.map((r) => `<li>
     <div class="mfline"><b>${esc(r.name)}</b>${mfTag(r.flow)}<span class="mfsc">${r.score} ${mfChg(r.chg5)}</span></div>
-    <div class="mfsub">Delivery flow ${mfFlow(r.dflow)} · ${pct(r.rs1m)} vs Nifty 500 in 1 month · ${r.up} of ${r.n} stocks up${r.inst ? ` · bulk/block ${netv(r.inst)} cr` : ""}</div>
-    <div class="mfsub">${key === "buy" ? "Most accumulated" : "Most sold"}: ${mfSyms(r[key])}</div>${key === "buy" && r.also && r.also.length ? `<div class="mfsub">Also entering: ${mfAlso(r.also)}</div>` : ""}</li>`).join("") + "</ul>" : `<p class="note">${none}</p>`) + "</div>";
+    <div class="mfsub">Delivery flow ${mfFlow(r.dflow)} · ${pct(r.rs1m)} vs Nifty 500 in 1 month · ${r.up} of ${r.n} stocks up${key === "buy" && r.up / r.n < 0.35 ? ' <b class="mfwarn">(narrow: only a few stocks are rising)</b>' : ""}${r.inst ? ` · bulk/block ${netv(r.inst)} cr` : ""}</div>
+    <div class="mfsub">${key === "buy" ? "Most accumulated" : "Most sold"}: ${mfSyms((r[key] || []).filter((x) => key === "buy" ? x.f > 0 : x.f < 0))}</div>${key === "buy" && r.also && r.also.length ? `<div class="mfsub">Also entering: ${mfAlso(r.also)}</div>` : ""}</li>`).join("") + "</ul>" : `<p class="note">${none}</p>`) + "</div>";
 }
 function mfIdea(x, i) {
   const bo = x.kind === "BO";
