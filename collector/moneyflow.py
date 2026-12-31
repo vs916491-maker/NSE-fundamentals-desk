@@ -20,7 +20,8 @@ known stocks (a stock can be in several); companies outside the list whose filin
 "also entering". collector/unique.csv = niche leaders. Listed stocks that Sector Strength does not hold get their own
 price history from NSE (cache/mf_extra/), kept out of the 23 themes, the strength ranks and the ideas.
 The two short lists at the top (31 Dec 2026, "too messy, useless to trade or build the investment idea"):
-  strong  up to 8 stocks, the strongest uptrend of each theme, bought at the next open and held until a close under a
+  strong  up to 8 stocks, the strongest uptrend of each theme within 10% of its 1-year high, no new ones while the
+          Nifty 500 is below its 200-day average (both taken from the US Top 5 review, 31 Dec 2026), bought at the next open and held until a close under a
           6 ATR trailing stop; a sold stock is replaced the same evening. Same code in the live job and the backtest.
   invest  1-year ideas (Ideas tab) that are also in a strong uptrend with delivery buying. Not backtested.
 Files: site/data/moneyflow.json, cache/strong_log.json, cache/moneyflow_log.json (track record), cache/fii_sector.json."""
@@ -60,7 +61,7 @@ UDR_MIN, SURGE_MIN = 1.1, 1.1
 TRAIL, MAX_DAYS, WAIT = 4.0, 90, 10
 TOP_N = 10
 COST = 0.3                  # round trip, %
-SLOTS, S_RS, S_TRAIL = 8, 0.80, 6.0     # strong list
+SLOTS, S_RS, S_TRAIL, S_NEAR = 8, 0.80, 6.0, 0.10     # strong list; S_NEAR = within 10% of the 1-year high
 INV_DLV, INV_MAX = 0.05, 8              # invest list
 QV = {"Leading": 1, "Improving": 0.65, "Weakening": 0.35, "Lagging": 0}
 COLS = ["date", "symbol", "open", "high", "low", "close", "volume", "deliv_pct"]
@@ -550,9 +551,13 @@ def emerging(n, T, n5, f, data_dir, cache_dir, jload, jsave, own_ca, theme, basi
 def strong_tables(f):
     C = f["c"]
     mom = .4 * f["m3"] + .6 * C.pct_change(126, fill_method=None)
-    ok = f["ok"].fillna(False).astype(bool) & f["uptrend"] & (f["rs"] >= S_RS)
+    high = C / f["h"].rolling(252, min_periods=200).max() - 1
+    n5, d200 = f["n5"], f["n5"].rolling(200).mean()
+    ok = f["ok"].fillna(False).astype(bool) & f["uptrend"] & (f["rs"] >= S_RS) & (high >= -S_NEAR)
+    ok = ok & np.broadcast_to((n5 > d200).to_numpy()[:, None], ok.shape)
     return {"ix": C.index, "col": {s: j for j, s in enumerate(C.columns)}, "names": list(C.columns), "o": f["o"].to_numpy(), "c": C.to_numpy(),
-            "a": f["atr"].to_numpy(), "n5": f["n5"].to_numpy(), "rank": mom.where(ok).to_numpy(), "theme": f["theme"]}
+            "a": f["atr"].to_numpy(), "n5": f["n5"].to_numpy(), "rank": mom.where(ok).to_numpy(), "theme": f["theme"], "high": high,
+            "gap": _r((n5.iloc[-1] / d200.iloc[-1] - 1) * 100, 1)}
 
 
 def strong_walk(t, e, i):
@@ -607,18 +612,20 @@ def strong_step(t, logd, i=None):
 
 
 def strong_list(f, stocks, path, jload, jsave):
-    logd = strong_step(strong_tables(f), jload(path, []))
+    t = strong_tables(f)
+    logd = strong_step(t, jload(path, []))
     jsave(path, logd)
     by = {x["sym"]: x for x in stocks}
     rows = [{**e, "name": by.get(e["sym"], {}).get("name"), "theme": f["theme"].get(e["sym"]), "ind": by.get(e["sym"], {}).get("ind"),
-             "m3": by.get(e["sym"], {}).get("m3"), "dflow": by.get(e["sym"], {}).get("dflow")} for e in logd if e["st"] != "closed"]
+             "m3": by.get(e["sym"], {}).get("m3"), "dflow": by.get(e["sym"], {}).get("dflow"),
+             "rs": by.get(e["sym"], {}).get("rs"), "high": _r(t["high"][e["sym"]].iloc[-1] * 100, 0) if e["sym"] in t["high"] else None} for e in logd if e["st"] != "closed"]
     rows.sort(key=lambda e: ({"sell": 0, "new": 1}.get(e["st"], 2), -e["ret"]))
     done = [e for e in logd if e["st"] == "closed"]
     s = {"done": len(done)}
     if done:
         s.update({"win": round(100 * sum(e["ret"] > 0 for e in done) / len(done)), "ret": round(sum(e["ret"] for e in done) / len(done), 1),
                   "vs": round(sum(e["vs"] for e in done) / len(done), 1)})
-    return {"rows": rows, "stats": s, "closed": sorted(done, key=lambda e: e["x"], reverse=True)[:40]}
+    return {"rows": rows, "stats": s, "gap": t["gap"], "closed": sorted(done, key=lambda e: e["x"], reverse=True)[:40]}
 
 
 def invest_list(ideas, stocks):

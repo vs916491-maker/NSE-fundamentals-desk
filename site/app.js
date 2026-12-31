@@ -1498,6 +1498,7 @@ const MF_HOLD = [
   { key: "risk", label: "Fall to stop", f: (r) => `${inr(r.risk)}%` },
   { key: "size", label: "Max share of capital*", f: (r) => `${inr(r.size)}%` },
   { key: "ret", label: "Result", f: (r) => r.st === "new" ? '<span class="dim">–</span>' : pct(r.ret) },
+  { key: "rs", label: "Why", l: 1, f: (r) => `<span class="mfy">${r.rs == null ? "" : `Top ${Math.max(1, 100 - r.rs)}% strength · `}${r.m3 == null ? "" : `${r.m3 > 0 ? "+" : ""}${inr(r.m3)}% in 3 months · `}${r.high == null ? "" : r.high > -1 ? "at its 1-year high" : `${inr(-r.high)}% below 1-year high`}</span>` },
 ];
 const MF_INV = [
   { key: "sym", label: "Stock", l: 1, f: (r) => `${symLink(r.sym)}${r.new ? ' <span class="vtag vb1">New</span>' : ""}<span class="name">${esc(r.name || "")}</span>`, sv: (r) => r.sym },
@@ -1513,8 +1514,8 @@ function mfShort(d) {
   const s = d.strong || { rows: [], stats: {}, closed: [] }, rows = s.rows.map((r) => { const risk = Math.max(0, (1 - r.stop / r.now) * 100); return { ...r, risk, size: Math.min(12.5, 100 / Math.max(risk, 8)) }; });
   const n = (k) => rows.filter((r) => r.st === k).length;
   table($("#mfStrong"), "mfh", MF_HOLD, rows, ["st", false]);
-  $("#mfStrongNote").innerHTML = `<p class="note">${n("new") || n("sell") ? "" : "<b>Nothing to do today: hold.</b> "}One stock per theme, so 8 different bets. <b>New</b> = enters at the next open. <b>Exit</b> = closed below its stop, leaves at the next open. *Size so that a stop hit costs about 1% of your capital.</p>
-    <p class="note"><b>Tested Aug 2024 to Dec 2026:</b> about 21% a year (4% to 34% depending on the start date) against 1% for the Nifty 500, with all the capital split equally in 8. The smaller sizes above mean smaller gains and smaller falls. Only 36% of trades won, a few big winners made the profit, and <b>the worst fall was 47%</b>. Today's index members only, which flatters the result.</p>
+  $("#mfStrongNote").innerHTML = `${s.gap == null ? "" : `<div class="regime ${s.gap > 0 ? "r-Green" : "r-Red"}">Market: Nifty 500 is <b>${inr(Math.abs(s.gap), 1)}% ${s.gap > 0 ? "above" : "below"}</b> its 200-day average, so ${s.gap > 0 ? "new entries are allowed" : "<b>no new entries</b>; only hold or exit"}.</div>`}<p class="note">${n("new") || n("sell") ? "" : "<b>Nothing to do today: hold.</b> "}One stock per theme, so 8 different bets. <b>New</b> = enters at the next open. <b>Exit</b> = closed below its stop, leaves at the next open. *Size so that a stop hit costs about 1% of your capital.</p>
+    <p class="note"><b>Tested Aug 2024 to Dec 2026:</b> about 25% a year (17% to 39% depending on the start date) against 1% for the Nifty 500, with all the capital split equally in 8. The smaller sizes above mean smaller gains and smaller falls. <b>The worst fall was 27%</b>, and weak stretches lasted months. The rules were chosen on this same period and use today's index members, so expect less in real trading.</p>
     ${s.stats.done ? `<details class="more"><summary>Closed so far: ${s.stats.done}, ${s.stats.win}% won, average ${s.stats.ret > 0 ? "+" : ""}${s.stats.ret}%</summary><p class="note">${s.closed.map((e) => `${esc(e.sym)} ${pct(e.ret)} (${shortDate(e.in)} to ${shortDate(e.x)})`).join(" · ")}</p></details>` : ""}`;
   table($("#mfInvest"), "mfi", MF_INV, d.invest || [], ["score", false]);
   $("#mfInvestNote").innerHTML = 'From the Ideas tab, kept only when the stock is also in a strong uptrend with delivery buying. Click a stock for its results and filings. <b>This combination is not tested yet</b> (the Ideas history starts in Nov 2026), so read the filings before buying.';

@@ -99,9 +99,10 @@ def main():
     d = [e["ret"] for e in res[0][0] if e["st"] == "closed"]
     print(f"Strong list, {len(ys)} start dates: middle {np.median(ys):.0f}% a year ({min(ys):.0f} to {max(ys):.0f}), worst fall {min(r[2] for r in res):.0f}% | "
           f"first start: {len(d)} closed, win {100 * np.mean(np.array(d) > 0):.0f}%, average {np.mean(d):+.1f}%, middle {np.median(d):+.1f}%")
-    up = (f["ok"].fillna(False).astype(bool) & f["uptrend"]).to_numpy()
+    n5m = (f["n5"] > f["n5"].rolling(200).mean()).to_numpy()[:, None]
+    up = (f["ok"].fillna(False).astype(bool) & f["uptrend"] & (t["high"] >= -M.S_NEAR)).to_numpy() & n5m
     ys = [strong({**t, "rank": np.where(up, np.random.default_rng(k).random(up.shape), np.nan)}, 210)[1] for k in range(8)]
-    print(f"Same rule, random uptrend stock per theme: middle {np.median(ys):.0f}% a year ({min(ys):.0f} to {max(ys):.0f})")
+    print(f"Same rule, random uptrend stock near its high: middle {np.median(ys):.0f}% a year ({min(ys):.0f} to {max(ys):.0f})")
     # no look-ahead: cutting the later days off must not change a day's signals
     cut = ix[600]
     g = M.measures({k: v[v.index <= cut] for k, v in T.items()}, n5[n5.index <= cut], theme)
