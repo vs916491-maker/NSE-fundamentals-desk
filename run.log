@@ -1,0 +1,48 @@
+day all (1, '-1', '20261230', '', '20261230') 200 50 [{'ROWCNT': 992}] 42.88 s
+day all (2, '-1', '20261230', '', '20261230') 200 50 [{'ROWCNT': 992}] 34.78 s
+day all (10, '-1', '20261230', '', '20261230') 200 50 [{'ROWCNT': 992}] 30.78 s
+day upd (1, 'Company%20Update', '20261230', '', '20261230') 200 50 [{'ROWCNT': 401}] 44.39 s
+day upd (2, 'Company%20Update', '20261230', '', '20261230') 200 50 [{'ROWCNT': 401}] 47.04 s
+day upd (10, 'Company%20Update', '20261230', '', '20261230') 200 0 [{'ROWCNT': 401}] 38.0 s
+scrip 60d (1, '-1', '20261102', '544811', '20261231') 200 21 [{'ROWCNT': 21}] 0.68 s
+    2026-12-30 Company Update | Analyst / Investor Meet | Pursuant to Regulation 30 of the SEBI (Listing Obligations and Disclosure Requirements) Regulations, 2015, we wish to 
+inform the Exchange that the Management Representatives of Kratikal Tech Limited
+    2026-12-23 Company Update | Press Release / Media Release | Kratikal Tech Limited opens its second major office in Pune, taking global seating capacity to over 370 seats
+    2026-12-19 Company Update | Newspaper Publication | Kratikal Tech Limited has submitted to the stock exchange the copy newspaper advertisement confirming the dispatch of notice of postal ballot and other details.
+    2026-12-17 AGM/EGM | Postal Ballot | Kratikal Tech Limited has informed the stock exchange about the Postal Ballot Notice dated 15 December 2026.
+    2026-12-17 Company Update | General | Kratikal Tech Limited has informed the Stock Exchange about the outcome of Board meeting held on 15 December 2026.
+    2026-12-15 Others | Outcome without intimation | Kratikal Tech Limited has informed the Stock exchange about the outcome of the Board Meeting held on 15th December 2026.
+    2026-12-11 Insider Trading / SAST | Disclosures under Reg. 29(2) of SEBI (SAST) Regulations, 2011 | The Exchange has received the disclosure under Regulation 29(2) of SEBI (Substantial Acquisition of Shares & Takeovers) Regulations, 2011 for Pavan Kumar & PACs
+    2026-12-09 Insider Trading / SAST | Disclosures under Reg. 29(2) of SEBI (SAST) Regulations, 2011 | The Exchange has received the disclosure under Regulation 29(2) of SEBI (Substantial Acquisition of Shares & Takeovers) Regulations, 2011 for Pavan Kumar & PACs
+    2026-11-25 Company Update | General | Kratikal Tech Limited has informed the Stock Exchange that the Nomination and Remuneration Committee in their meeting held today i.e. November25, 2026 have granted 13554 Equity Shares to the eligible 
+    2026-11-21 Others | None | Kratikal Tech Limited has informed the stock exchange that its subsidiary i.e. Threatcop AI Inc. has received a order.
+    2026-11-20 Company Update | Analyst / Investor Meet | Kratikal Tech Limited has informed the Stock Exchange that analysts/Institutional Investors session is scheduled to be held on Thursday, 26th November 2026 at 3:00 P.M.
+    2026-11-20 Company Update | Investor Presentation | Kratikal Tech Limited submitted the revised Investor Presentation for the half year ended September 30, 2026.
+    2026-11-20 Company Update | General | Kratikal Tech Limited has submitted the revised Standalone and Consolidated Financial Results for the half year ended September 30, 2026.
+    2026-11-18 Company Update | Award of Order / Receipt of Order | Kratikal Tech Limited has informed the Stock Exchange about award/receipt of order/s.
+    2026-11-13 Company Update | Monitoring Agency Report | Kratikal Tech Limited has submitted Monitoring Agency Report issued by Care Ratings Limited, Monitoring Agency, for the quarter ended 30th September 2026 in respect of utilization of proceeds of the I
+    2026-11-06 Company Update | General | Kratikal Tech Limited submitted the investor presentation for the half yearly ended 30th September 2026 (H1 FY 27)
+    2026-11-05 Company Update | Press Release / Media Release | Kratikal Tech Limited has submitted to stock exchange the press release for the Unaudited Financial Results H12027.
+    2026-11-05 Result | Financial Results | Kratikal Tech Limited has submitted Unaudited Financial Results (Standalone and Consolidated) for the half year ended September 30, 2026.
+    2026-11-05 Company Update | Reg. 32 (1), (3) - Statement of Deviation & Variation | Kratikal Tech Limited has submitted the Deviation and variation of fund report for half year ended 30th September 2026.
+    2026-11-05 Board Meeting | Outcome of Board Meeting | Kratikal Tech Limited has submitted to the exchange the outcome of Board Meeting held on November 5, 2026 to consider and approve standalone and consolidated Unaudited Financial Results of the Company
+    2026-11-02 Board Meeting | Board Meeting | Kratikal Tech Ltdhas informed BSE that the meeting of the Board of Directors of the Company is scheduled on 05/11/2026 ,inter alia, to consider and approve Kratikal Tech Limited has informed BSE that 
+scrip 60d (1, '-1', '20261102', '544467', '20261231') 200 17 [{'ROWCNT': 17}] 39.03 s
+scrip 60d (1, 'Company%20Update', '20261102', '526433', '20261231') 200 4 [{'ROWCNT': 4}] 0.58 s
+4 threads [21, 17, 9, 13, 5, 17, 19, 6, 21, 8, 13, 19, 11, 27, 11, 18, 12, 16, 13, 9] 25.0
+8 threads [21, 17, 9, 13, 5, 17, 19, 6, 21, 8, 13, 19, 11, 27, 11, 18, 12, 16, 13, 9] 0.7
+/api/quote-equity?symbol=TAC&section=trade_info https://www.nseindia.com/api/quote-equity?symbol=TAC&section=trade_info failed: HTTP 403
+/api/quote-equity?symbol=TAC https://www.nseindia.com/api/quote-equity?symbol=TAC failed: HTTP 403
+73
+   OWAIS Shareholders meeting | Owais Metal And Mineral Processing Limited has informed the Exchange regarding Proceedings of Annual General Meeting held on December 30, 2026
+   IDEALTECHO Trading Window | Ideal Technoplast Industries Limited has informed the Exchange regarding the Trading Window closure pursuant to SEBI (Prohibition of Insider Trading) Regulation
+   RADIOWALLA Updates | Radiowalla Network Limited has informed the Exchange regarding 'Purchase of 3200 equity shares by Vatsadeep LLP Promoter Group on 30 December 2026'.
+   SABAR Outcome of Board Meeting | Sabar Flex India Limited has submitted to the Exchange, the financial results for the period ended September 30, 2026.
+   CURRENT Corrigendum | Current Infraprojects Limited has informed the Exchange regarding Corrigendum to Notice of Extra Ordinary General Meeting to be held on January 06, 2027
+   DYNAMIC Awarding of order(s)/contract(s) | Dynamic Services & Security Limited has informed the Exchange about Awarding of order(s)/contract(s)
+   DYNAMIC Awarding of order(s)/contract(s) | Dynamic Services & Security Limited has informed the Exchange about Awarding of order(s)/contract(s)
+   IDEALTECHO Shareholders meeting | Ideal Technoplast Industries Limited has informed the Exchange regarding Proceedings of Extraordinary General Meeting held on December 30, 2026
+   AESTHETIK Allotment of Securities | Aesthetik Engineers Limited has informed the Exchange regarding allotment of 5,16,98,871 securities pursuant to Scheme of Arrangement/Amalgamation at its merger
+   IEML Trading Window | Indian Emulsifiers Limited has informed the Exchange regarding the Trading Window closure pursuant to SEBI (Prohibition of Insider Trading) Regulations, 2015
+   DIVINEHIRA Trading Window | Divine Hira Jewellers Limited has informed the Exchange regarding the Trading Window closure pursuant to SEBI (Prohibition of Insider Trading) Regulations, 2015
+   ARCIIL General Updates | ARC Insulation & Insulators Limited has informed the Exchange about General Updates
