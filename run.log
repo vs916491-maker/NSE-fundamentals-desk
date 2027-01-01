@@ -1,0 +1,21 @@
+2027-01-01 05:18:31,473 INFO bhavcopy 2026-12-31: 3480 prices
+2027-01-01 05:18:56,456 INFO small boards: 0 daily files asked for
+2027-01-01 05:19:08,547 INFO left out, unexplained jump: BSE:ANIRIT, BSE:APLAB, BSE:ASHUTPM, BSE:BHARAT, BSE:CAPRICORN, BSE:CASPIAN, BSE:CISTRO, BSE:DHARTI, BSE:GOLDCOINHF, BSE:GSAUTO, BSE:GVFILM, BSE:JMJFIN, BSE:KALIND, BSE:KANELIND, BSE:LORDSMARK, BSE:MAGNUS, BSE:MEHAI, BSE:MTPL, BSE:NOBPOL, BSE:REGAL, BSE:SAMPRE, BSE:SANINFRA, BSE:SCBL, BSE:SICAPIT, BSE:SURAJINDPP, BSE:SURJIND, BSE:TAPARIA, BSE:TITANIN, BSE:TRANSFRE, BSE:TRUSTWAVE, BSE:VELLORA, BSE:VOLKAI
+2027-01-01 05:19:08,916 INFO left out, unexplained jump: BSE:CHCL, BSE:DEVLAB, BSE:HEALTHYLIFE, BSE:SPITZE, DHARIWAL, MPEL, YCCL
+2027-01-01 05:19:12,353 INFO BSE filings: 414 of 414 companies on file, 414 read tonight
+2027-01-01 05:19:33,747 INFO filings of 665 small companies
+2027-01-01 05:22:46,681 INFO paper of GOLDSTAR: Reached maximum number of tokens per stream.
+2027-01-01 05:23:54,704 INFO company papers: 356 to read, 355 on file
+::notice title=Money flow::2026-12-31: 723 stocks, 23 themes, 21 emerging, surge scan of 1030: 6 to buy, 13 waiting, 8 strong, 7 invest, 10 short-term setups, FII sector data to 2026-12-15
+
+real	5m39.815s
+user	3m39.820s
+sys	0m5.263s
+          n       first grp
+symbol                     
+AFCOM   400  2025-05-21   M
+ASMTEC  400  2025-05-21   B
+NSDL    345  2025-08-06   A
+NSE      66  2026-09-24   A
+YASHHV  400  2025-05-21   M
+81M	.pxcache
