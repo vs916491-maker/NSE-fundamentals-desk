@@ -650,10 +650,10 @@ def surge_signals(f):
     return sig, {"day": day, "vr": vr, "r6": r6}
 
 
-def surge_list(f, names, ind, deals, n5, back=250):
+def surge_list(f, names, ind, deals, n5, back=250, signals=None, cost=COST):
     """Every signal of the last `back` sessions followed with the live exit rule, and what each recent one is doing now:
     new, holding (above its surge-day close), bounce (back up on volume from a moving average or the surge level), pullback, failed."""
-    sig, x = surge_signals(f)
+    sig, x = (signals or surge_signals)(f)
     ix, cols = f["c"].index, f["c"].columns
     o, c, h, l, a = (f[k].to_numpy() for k in ("o", "c", "h", "l", "atr"))
     n5 = n5.reindex(ix).ffill().to_numpy()
@@ -701,7 +701,7 @@ def surge_list(f, names, ind, deals, n5, back=250):
                 st, q = "closed", q + 1
                 last = float(o[q][j]) if np.isfinite(o[q][j]) else last
             r = {**e, "st": st, "entry": round(ent, 2), "now": round(last, 2), "stop": round(stop, 2), "days": int(q - i), "x": str(ix[q].date()) if st == "closed" else None,
-                 "ret": round((last / ent - 1) * 100 - (COST if st == "closed" else 0), 1), "vs": round((last / ent - n5[q] / n5[i]) * 100, 1)}
+                 "ret": round((last / ent - 1) * 100 - (cost if st == "closed" else 0), 1), "vs": round((last / ent - n5[q] / n5[i]) * 100, 1)}
             if st == "open" and end - i <= G_BACK and np.isfinite(c[end][j]):
                 b = bounce(i, j)
                 r["do"] = "bounce" if b else "holding" if c[end][j] >= c[i][j] and end - i <= G_HOLD else "failed" if c[end][j] < c[i - 1][j] else "running" if c[end][j] >= c[i][j] else "pullback"
@@ -713,7 +713,7 @@ def surge_list(f, names, ind, deals, n5, back=250):
     for r in rows:
         r["dii"], r["fii"] = deals.get(r["sym"], (None, None))
     liq = (f["val"] >= MIN_VALUE_CR) & (f["c"] >= MIN_PRICE) & f["d200"].notna()
-    br = 100 * ((f["c"] > f["d200"]) & liq).sum(axis=1) / liq.sum(axis=1)
+    br = (100 * ((f["c"] > f["d200"]) & liq).sum(axis=1) / liq.sum(axis=1).replace(0, np.nan)).fillna(0)
     zone = lambda v: "high" if v > G_HIGH else "low" if v <= G_LOW else "mid"  # noqa: E731
     order = {"new": 0, "bounce": 1, "holding": 2}
     rows.sort(key=lambda r: (r["age"], -(r["vol"] or 0)))
@@ -861,9 +861,39 @@ def build(n, data_dir, cache_dir, jload, jsave, last: date, names, mcap, hold, f
     except Exception as e:  # noqa: BLE001
         log.exception("all-market scan failed")
         print(f"::warning title=Surge scan::only the ~750 main stocks were scanned: {type(e).__name__}: {e}"[:300])
-        f2, full = f, {}
+        f2, full, T2 = f, {}, None
+    small = None
+    try:                                        # BSE-only companies and the SME boards (smallboards.py)
+        import smallboards as SB
+        small = SB.load(n, [d.date() for d in (T2 or T)["close"].index[-SB.SESSIONS:]], own_ca)
+        if T2 is not None:                      # BSE's main board: same rules, same list
+            X = small["T"]
+            T2 = {k: pd.concat([T2[k], X[k].reindex(T2[k].index)], axis=1) for k in T2}
+            f2 = measures(T2, n5.reindex(T2["close"].index).ffill(), {s: "all" for s in T2["close"].columns})
+            full = {**full, **{k: small["who"][k]["n"] for k in X["close"].columns}}
+    except Exception as e:  # noqa: BLE001
+        log.exception("BSE and SME boards failed")
+        print(f"::warning title=BSE and SME::not scanned today: {type(e).__name__}: {e}"[:300])
     out["surge"] = surge_list(f2, {**full, **{k: v for k, v in names.items() if v}}, {s: v.get("basic") for s, v in info.items()},
                               deal_sides(jload(os.path.join(data_dir, "inst_deals.json"), None), as_of), n5)
+    if small:
+        for l in out["surge"].values():
+            for r in l if isinstance(l, list) else []:
+                if r["sym"].startswith("BSE:"):
+                    w = small["who"][r["sym"]]
+                    r.update(sym=w["s"], x="BSE", u=w["u"])
+        out["surge"]["bse"] = int((f2["val"][[c for c in f2["c"].columns if c.startswith("BSE:")]].iloc[-1] >= MIN_VALUE_CR).sum())
+        try:
+            S = small["S"]
+            val = {k: float(v) for t in (S, small["T"]) for k, v in ((t["close"] * t["volume"]).tail(20).sum() / 20 / 1e7).items()}
+            ent, tg = SB.entering(_here("emerging.csv"), SB.filings(n, small["who"], as_of), small["who"], val, mcap)
+            for r in em:
+                r["small"] = ent.get(r["name"], [])
+            out["sme"] = SB.radar(n, S, small["who"], [d.date() for d in S["close"].index], mcap, tg)
+        except Exception as e:  # noqa: BLE001
+            log.exception("SME radar failed")
+            print(f"::warning title=SME Radar::could not be built: {type(e).__name__}: {e}"[:300])
+        SB.drop_partial()
     before = old.get("invest_prev") if old.get("as_of") == out["as_of"] else [x["sym"] for x in old["invest"]] if "invest" in old else None
     out["invest_prev"] = before
     for x in out["invest"]:
