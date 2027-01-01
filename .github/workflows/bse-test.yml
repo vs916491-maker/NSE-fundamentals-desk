@@ -24,12 +24,12 @@ jobs:
       - run: mkdir -p /tmp/res && (time python -u collector/run.py --moneyflow-only) 2>&1 | tee /tmp/res/run.log
       - if: always()
         run: |
-          cp site/data/moneyflow.json /tmp/res/; du -sh .pxcache .pxcache/* | tail -5 >> /tmp/res/run.log
+          cp site/data/moneyflow.json cache/small_papers.json /tmp/res/; du -sh .pxcache .pxcache/* | tail -5 >> /tmp/res/run.log
           git config user.name "github-actions[bot]"
           git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
           git checkout -qf --orphan bse-test-out
           git rm -rfq --cached . > /dev/null
           mkdir /tmp/r2 && cp /tmp/res/* /tmp/r2/ && cp /tmp/res/* .
-          git add -f run.log moneyflow.json
+          git add -f run.log moneyflow.json small_papers.json
           git commit -qm "test"
           git push -qf origin bse-test-out
