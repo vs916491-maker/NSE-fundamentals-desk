@@ -45,7 +45,7 @@ const chartLink = (s, x) => s ? `<a class="chart-link" href="${tvHref(s, x)}" ta
 const symLink = (s) => `<span class="sym" data-sym="${esc(s)}">${esc(s)}</span>${chartLink(s)}`;
 /* BSE-only and SME companies have no page on this site: the symbol opens the exchange's own page */
 const exHref = (r) => /^https:\/\//.test(r.u || "") ? r.u : `https://www.nseindia.com/get-quotes/equity?symbol=${encodeURIComponent(r.sym || r.s)}`;
-const exSym = (r) => { const s = r.sym || r.s; return `<a class="exsym" href="${esc(exHref(r))}" target="_blank" rel="noopener" title="Open ${esc(s)} on ${esc(r.x)}'s site">${esc(s)}</a>${chartLink(s, r.x)}`; };
+const exSym = (r) => { const s = r.sym || r.s; return `<a class="exsym" href="${esc(exHref(r))}" target="_blank" rel="noopener" title="Open ${esc(s)} on ${esc(r.ex)}'s site">${esc(s)}</a>${chartLink(s, r.ex)}`; };
 
 // ---------- theme ----------
 (function theme() {
@@ -1491,7 +1491,7 @@ const MF_SCOLS = [
   { key: "mcap", label: "MCap ₹cr", f: (r) => cr(r.mcap) },
 ];
 const mfAlso = (l) => (l || []).map((x) => `<span class="sym" data-sym="${esc(x.s)}" title="${esc(x.d + ": " + x.t)}">${esc(x.s)}</span>`).join(", ");
-const mfSmall = (l) => (l || []).map((x) => `<a class="exsym" href="${esc(/^https:\/\//.test(x.f || "") ? x.f : exHref(x))}" target="_blank" rel="noopener" title="${esc(`${x.n}, ${x.x}${x.sme ? " SME" : ""}${x.mcap ? `, market cap ₹${Math.round(x.mcap)} cr` : ""}. ${x.d}: ${x.t}`)}">${esc(x.s)}</a>`).join(", ");
+const mfSmall = (l) => (l || []).map((x) => `<a class="exsym" href="${esc(/^https:\/\//.test(x.f || "") ? x.f : exHref(x))}" target="_blank" rel="noopener" title="${esc(`${x.n}, ${x.ex}${x.sme ? " SME" : ""}${x.mcap ? `, market cap ₹${Math.round(x.mcap)} cr` : ""}. ${x.d}: ${x.t}`)}">${esc(x.s)}</a>`).join(", ");
 const mfHead = (h) => h ? `<div class="regime"><b class="up">Money in:</b> ${esc(h.in.join(", ") || "no theme clearly")} &nbsp;·&nbsp; <b class="down">Money out:</b> ${esc(h.out.join(", ") || "no theme clearly")}</div>` : "";
 const MF_STATE = { new: ["vb1", "New"], open: ["vn", "Hold"], sell: ["vr2", "Exit"] };
 const MF_HOLD = [
@@ -1516,7 +1516,7 @@ const MF_INV = [
 ];
 const MF_DO = { new: ["vb1", "New surge"], bounce: ["vb2", "Bounce"], holding: ["vb1", "Holding gain"] };
 const MF_SURGE = [
-  { key: "sym", label: "Stock", l: 1, f: (r) => `${r.x === "BSE" ? exSym(r) + ' <span class="vtag vn">BSE only</span>' : symLink(r.sym)}<span class="name">${esc(r.ind || r.name || "")}</span>`, sv: (r) => r.sym },
+  { key: "sym", label: "Stock", l: 1, f: (r) => `${r.ex === "BSE" ? exSym(r) + ' <span class="vtag vn">BSE only</span>' : symLink(r.sym)}<span class="name">${esc(r.ind || r.name || "")}</span>`, sv: (r) => r.sym },
   { key: "do", label: "Setup", l: 1, sv: (r) => ({ new: 3, bounce: 2, holding: 1 }[r.do] || 0) * 100 - r.age, f: (r) => `<span class="vtag ${MF_DO[r.do][0]}">${MF_DO[r.do][1]}</span>${r.from ? `<span class="name">from ${esc(r.from)}, ${inr(r.bvol, 1)}× volume</span>` : ""}` },
   { key: "now", label: "Price ₹", f: (r) => inr(r.now, 2) },
   { key: "stop", label: "Stop ₹", f: (r) => `<span class="down">${inr(r.stop, 2)}</span>` },
@@ -1539,7 +1539,7 @@ function mfSurge(d) {
   $("#mfLight").innerHTML = `<div class="regime mflight ${z[0]}"><b class="${z[1]}">${z[2]}</b>${s.breadth}% of traded stocks are above their 200-day average (${s.breadth_1m}% a month ago). ${z[3]}
     <span class="dim">Average result per trade, 2019 to 2026: above 70% +11%, 50% or below +12%, in between about 0%.</span></div>`;
   table($("#mfSurge"), "mfg2", MF_SURGE, s.buy, ["do", false]);
-  const list = (l, v) => l.map((r) => `${r.x === "BSE" ? exSym(r) : `<span class="sym" data-sym="${esc(r.sym)}">${esc(r.sym)}</span>`}${v ? " " + pct(r.ret) : ""}`).join(" · ") || "none";
+  const list = (l, v) => l.map((r) => `${r.ex === "BSE" ? exSym(r) : `<span class="sym" data-sym="${esc(r.sym)}">${esc(r.sym)}</span>`}${v ? " " + pct(r.ret) : ""}`).join(" · ") || "none";
   $("#mfSurgeNote").innerHTML = `<p class="note">${s.scanned} companies trading ₹5 cr+ a day were scanned${s.bse == null ? " (NSE only today)" : `: NSE, plus ${s.bse} listed only on BSE`}. <b>Holding gain</b> = still above its surge-day close. <b>Bounce</b> = fell 5% or more to a moving average or the surge level, then rose 2%+ on 1.5× volume. Leave after a close below the stop.</p>
     <p class="note"><b>Watch for a bounce (${s.wait.length}):</b> ${list(s.wait)}</p>
     ${s.exit.length ? `<p class="note"><b class="down">Exit today:</b> ${list(s.exit, 1)}</p>` : ""}
@@ -1547,7 +1547,7 @@ function mfSurge(d) {
     <details class="more"><summary>Failed, older and closed surges</summary><p class="note"><b>Failed (gave back the whole surge):</b> ${list(s.failed, 1)}</p><p class="note"><b>Older, still open:</b> ${list(s.older, 1)}</p><p class="note"><b>Recently closed:</b> ${list(s.closed, 1)}</p></details>`;
 }
 const MF_SME = [
-  { key: "sym", label: "Stock", l: 1, sv: (r) => r.sym, f: (r) => `${exSym(r)}<span class="name">${esc(r.name || "")}</span><span class="name">${esc(r.x)} SME${r.em && r.em.length ? " · " + esc(r.em.join(", ")) : ""}</span>` },
+  { key: "sym", label: "Stock", l: 1, sv: (r) => r.sym, f: (r) => `${exSym(r)}<span class="name">${esc(r.name || "")}</span><span class="name">${esc(r.ex)} SME${r.em && r.em.length ? " · " + esc(r.em.join(", ")) : ""}</span>` },
   { key: "do", label: "Setup", l: 1, sv: (r) => (r.ran ? 0 : 1000) + ({ new: 3, bounce: 2, holding: 1 }[r.do] || 0) * 100 - r.age, f: (r) => `<span class="vtag ${MF_DO[r.do][0]}">${{ new: "New breakout", bounce: "Pullback recovered", holding: "Holding breakout" }[r.do]}</span><span class="name">${r.from ? `from ${esc(r.from)}, ${inr(r.bvol, 1)}× volume` : `${esc(shortDate(r.d).replace(/ \d{4}$/, ""))}: ${r.move > 0 ? "+" : ""}${inr(r.move, 1)}% on ${inr(r.vol, 1)}× volume`}</span>` },
   { key: "warn", label: "Warnings", l: 1, sv: (r) => (r.ran ? 2 : 0) + (r.asm ? 1 : 0), f: (r) => { const w = [r.ran ? `<b>Already run up:</b> ${inr(r.up50)}% above its 50-day average${r.before > 50 ? `, +${inr(r.before)}% in the 6 months before` : ""}` : "", r.asm == null ? "Surveillance status could not be read" : r.asm ? `<b>Under surveillance:</b> ${esc(r.asm)}` : "", r.t2t ? "Trade for trade: delivery only" : ""].filter(Boolean); return w.length ? `<span class="mfsw">${w.join("<br>")}</span>` : '<span class="dim">none</span>'; } },
   { key: "now", label: "Price ₹", f: (r) => inr(r.now, 2) },
