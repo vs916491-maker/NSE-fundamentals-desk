@@ -221,7 +221,6 @@ def load(n, days, own_ca):
     eq, sm = _list(n, NSE_A + "content/equities/EQUITY_L.csv"), _list(n, NSE_A + "emerge/corporates/content/SME_EQUITY_L.csv")
     on_nse = set(eq.ISIN_NUMBER.str.strip()) | set(sm.ISIN_NUMBER.str.strip())
     names = dict(zip(sm.SYMBOL.str.strip(), sm.NAME_OF_COMPANY.str.strip()))
-    nse_sym = set(eq.SYMBOL.str.strip()) | set(names)
     b, s, who = read("bse"), read("sme"), {}
     if b.date.nunique() < MIN_SESSIONS:
         raise RuntimeError(f"BSE history too short: {b.date.nunique()} sessions")

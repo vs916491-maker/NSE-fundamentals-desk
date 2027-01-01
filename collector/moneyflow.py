@@ -871,6 +871,7 @@ def build(n, data_dir, cache_dir, jload, jsave, last: date, names, mcap, hold, f
         if T2 is not None:                      # BSE's main board: same rules, same list
             X = small["T"]
             T2 = {k: pd.concat([T2[k], X[k].reindex(T2[k].index)], axis=1) for k in T2}
+            T2 = {k: v.reindex(columns=T2["close"].columns) for k, v in T2.items()}    # same columns, same order, in every table
             f2 = measures(T2, n5.reindex(T2["close"].index).ffill(), {s: "all" for s in T2["close"].columns})
             full = {**full, **{k: small["who"][k]["n"] for k in X["close"].columns}}
     except Exception as e:  # noqa: BLE001
