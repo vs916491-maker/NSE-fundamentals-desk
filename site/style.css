@@ -425,20 +425,12 @@ details.method ul { padding-left: 18px; }
 .mfsub { font-size: 12.5px; color: var(--muted); margin-top: 3px; } .mfsub .sym { color: var(--ink); }
 .mfsw { display: inline-block; min-width: 190px; max-width: 260px; white-space: normal; font-size: 12.5px; line-height: 1.4; color: var(--t-Rating); }
 .mfsf { display: block; font-size: 11.5px; font-weight: 600; color: var(--t-Rating); } #mfSme .l { font-family: inherit; }
-.mfideas { grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
-.mfidea .thead { align-items: center; } .mfrank { font-size: 12px; font-weight: 600; background: var(--ink); color: var(--panel); border-radius: 4px; padding: 1px 6px; }
-.mfgroup { margin: 6px 0; font-size: 13.5px; } .mfgroup .vtag { font-size: 11px; padding: 1px 7px; }
-.mflv { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; } .mflv div { background: var(--bg); border-radius: 6px; padding: 6px 8px; }
-.mflv span { display: block; font-size: 11.5px; color: var(--muted); } .mflv b { font-family: var(--mono); font-size: 14px; font-weight: 500; }
-.mfwhy { margin: 8px 0; padding-left: 17px; font-size: 13px; line-height: 1.45; } .mfwarn { color: var(--t-Rating); }
-.mfban { margin-bottom: 10px; border-left: 4px solid var(--t-Rating); }
+.mfwarn { color: var(--t-Rating); }
 #tab-flow .grid td .vtag { font-size: 11.5px; padding: 1px 8px; } #tab-flow h3 { margin-top: 24px; }
-@media (max-width: 760px) { .mfcols { grid-template-columns: 1fr; } .mftiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .mfideas { grid-template-columns: 1fr; } }
+@media (max-width: 760px) { .mfcols { grid-template-columns: 1fr; } .mftiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
-.mfu { display: block; font-family: var(--sans); font-size: 12px; white-space: normal; max-width: 260px; }
 #mfStrongNote { margin-top: 8px; } #mfInvestNote { margin-top: 8px; }
 @media (max-width: 640px) { #mfStrong .name, #mfInvest .name { max-width: 120px; } #mfStrong td, #mfStrong th, #mfInvest td, #mfInvest th { padding: 8px 7px; } }
-.mfy { font-family: var(--sans); font-size: 12.5px; color: var(--muted); } #mfStrongNote .regime { margin-bottom: 8px; }
 .mflight { font-size: 14px; margin-top: 8px; } .mflight > b { display: block; font-size: 16px; margin-bottom: 2px; }
 #mfSurgeNote { margin-top: 8px; }
 @media (max-width: 640px) { #mfSurge .name { max-width: 110px; } #mfSurge td, #mfSurge th { padding: 8px 7px; } }

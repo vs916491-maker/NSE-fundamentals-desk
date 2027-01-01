@@ -164,36 +164,14 @@
     <div class="tablewrap"><table id="mfSme" class="grid"></table></div>
     <div id="mfSmeNote"></div>
     </details>
-    <details class="more" id="mfMore"><summary>All the detail: themes, short-term setups, every stock, foreign buying by sector</summary>
+    <details class="more" id="mfMore"><summary>Where money is moving: themes and industries</summary>
     <div id="mfTiles"></div>
-    <h3>Strongest stocks: already running, one per theme</h3>
-    <div class="tablewrap"><table id="mfStrong" class="grid"></table></div>
-    <div id="mfStrongNote"></div>
-    <h3>Where money is moving</h3>
     <div class="toolbar"><div class="seg" id="mfView"></div></div>
     <p class="note" id="mfNote"></p>
     <div id="mfCols" class="mfcols"></div>
     <details class="more" id="mfAll"><summary id="mfAllSum"></summary><div class="tablewrap"><table id="mfTable" class="grid"></table></div></details>
-    <h3 id="mfIdeaHead">Short-term setups</h3>
-    <div id="mfIdeaNote"></div>
-    <div id="mfIdeas" class="tgrid mfideas"></div>
-    <h3>Track record of these ideas</h3>
-    <div id="mfRecord"></div>
-    <h3>Stocks with accumulation</h3>
-    <div class="toolbar">
-      <div class="seg" id="mfSide"></div>
-      <select id="mfTheme" aria-label="Theme"><option value="">All themes</option></select>
-      <label class="chk"><input type="checkbox" id="mfInst"> With institutional deals only</label>
-      <input id="mfQ" type="search" placeholder="Symbol / company / industry" autocomplete="off">
-    </div>
-    <p class="note" id="mfStockNote"></p>
-    <div class="tablewrap"><table id="mfStocks" class="grid"></table></div>
-    <h3>Foreign investors' actual buying by sector</h3>
-    <p class="note" id="mfFiiNote"></p>
-    <div class="tablewrap"><table id="mfFii" class="grid"></table></div>
     <details class="more method"><summary>How this tab is worked out</summary>
       <p><b>Volume surges:</b> the day closes up 5% or more in the upper part of its range, on at least 3 times the usual volume and 2 times the usual delivery (50-day averages), above the 200-day average and within 10% of the 1-year high. Before that day the stock was up no more than 30% in 6 months and 15% in 3 months, and it must trade ₹5 cr or more a day. All companies on the NSE main board are scanned; SME stocks and ETFs are not. BSE-only companies are left out because only about 10 of them trade enough. A stock is listed while it holds its surge-day close (first 10 sessions) or for 3 sessions after a bounce (within 30 sessions of the surge). It is dropped when it closes below the price before the surge. Stop: 6 average daily ranges (ATR) below the highest close; 120 sessions at most. <b>Market line:</b> share of traded stocks above their own 200-day average.</p>
-      <p><b>Strongest stocks:</b> one stock per theme, 8 at most: price above a rising 50 and 200-day average, among the strongest 20% over 3 and 6 months, within 10% of the 1-year high, at least ₹5 cr traded a day. Bought at the next open. Sold at the open after a close below the stop, which trails 6 average daily ranges (ATR) under the highest close. A sold stock is replaced the same evening, but no new stock is added while the Nifty 500 is below its 200-day average. <b>Quality ideas:</b> stocks from the Ideas tab (earnings, orders, ownership, valuation) that are also in such an uptrend with delivery flow of +0.05 or more.</p>
       <p><b>Delivery money flow</b> is the main measure. Each day looks at where the price closed in its range (+1 = at the high, −1 = at the low) and multiplies it by the shares taken to delivery. Added over 20 sessions and divided by all delivered shares, it runs from −1 to +1. Above zero = more was delivered on strong closes (accumulation). Intraday trading is left out, which plain volume cannot do. It is an estimate of buying pressure, not a record of who bought.</p>
       <p><b>Themes and industries:</b> flow score 0–100 = 40% strength against the Nifty 500 (1 month + half of 3 months, ranked), 30% delivery money flow, 30% rotation (Leading 1, Improving 0.65, Weakening 0.35, Lagging 0). The arrow is the change over 5 sessions.</p>
       <ul>
@@ -203,16 +181,8 @@
         <li><b>Money out:</b> score under 40 with delivery flow −0.03 or less.</li>
       </ul>
       <p><b>SME Radar</b> covers the SME boards of NSE and BSE: up 5%+ on 3× volume to the highest close of 60 sessions, above the 50-day average, ₹1 cr+ traded a day. No 200-day average is needed, so companies listed a few months ago can show. Exit: 6 ATR trailing stop or 120 sessions. It is kept out of every other list, the track record and the email. Companies listed only on BSE's main board are in the volume surge scan, under the same rules as NSE stocks.</p>
-      <p><b>Emerging themes</b> are found in three steps. (1) Each theme has a list of words and known companies, because NSE has no official label for cybersecurity, semiconductors or drones; a company can be in several. (2) Every evening the filings of all listed companies of ₹500 cr and above are searched for those words, so companies moving into a theme show up under "Also entering". Filings of companies listed only on BSE, and of both SME boards, are searched too, with no size limit (at least ₹0.1 cr traded a day), and show under "BSE and SME companies"; their own presentations and press releases are read as well, because the exchange summaries seldom say what a company does. (3) Delivery money flow then shows which themes are being bought now. A theme needs 3 traded stocks to appear. The lists are hand-picked, many companies earn only part of their sales from the theme, and a brand-new theme has to be added to the list first. Emerging themes and unique companies are information only: they do not affect the 10 ideas.</p>
-      <p><b>Accumulation score of a stock (0–100):</b> delivery money flow 40, shares delivered on up days ÷ down days over 25 sessions 25, delivery now against its usual level 15, institutions' net bulk/block deals over 30 days as % of market cap 20.</p>
-      <p><b>Ideas</b> need all of these: theme in the better half for delivery money flow; stock in the top 40% for 3 and 6-month strength; an uptrend (above a rising 200-day average) or a new one (back above the 50 and 200-day averages); at least 2 of 3 accumulation signs (delivery flow above 0, up/down delivery above 1.1, delivery above 1.1× usual); and a calm base of 20 to 60 sessions. Two kinds:</p>
-      <ul>
-        <li><b>Breakout:</b> closed above the base today. Entry = next day's open.</li>
-        <li><b>Getting ready:</b> within 3% of the top of the base while the last 10 lows hold above the base low. Entry only if it trades above the top within 10 sessions (skipped if it opens more than 3% higher).</li>
-      </ul>
-      <p>They are ranked by the stock's strength plus its theme's money flow. <b>Exit:</b> stop at the base low, or 4 ATR (average daily range) below the entry if that is closer; it then follows the highest close up at 4 ATR and never moves down. Closed after 90 sessions at most.</p>
-      <p><b>Backtest</b> (Aug 2024 to Dec 2026, 992 trades, after 0.3% costs): 32% won, average +0.02% a trade, 0.9 points better than the Nifty 500 over the same days. Stocks picked at random with the same exit lost 1.1% a trade. So the filters helped, but the rules only about broke even in this flat market. Oct 2025 onwards was better (+0.96%), before that worse (−0.79%). It mostly uses today's index members, which flatters all of these numbers.</p>
-      <p><b>Stocks covered:</b> about 750 (Nifty 500, Microcap 250, F&amp;O) with ₹5 cr+ average daily turnover and a price of ₹30+. Prices are adjusted for splits, bonuses and known demergers. <b>FII sector figures</b> come from NSDL, twice a month, about a week late, and use NSDL's own sector names. Rebuilt with the end-of-day refresh. Not investment advice.</p>
+      <p><b>Emerging themes</b> are found in three steps. (1) Each theme has a list of words and known companies, because NSE has no official label for cybersecurity, semiconductors or drones; a company can be in several. (2) Every evening the filings of all listed companies of ₹500 cr and above are searched for those words, so companies moving into a theme show up under "Also entering". Filings of companies listed only on BSE, and of both SME boards, are searched too, with no size limit (at least ₹0.1 cr traded a day), and show under "BSE and SME companies"; their own presentations and press releases are read as well, because the exchange summaries seldom say what a company does. (3) Delivery money flow then shows which themes are being bought now. A theme needs 3 traded stocks to appear. The lists are hand-picked, many companies earn only part of their sales from the theme, and a brand-new theme has to be added to the list first. Emerging themes are information only.</p>
+      <p><b>Stocks covered by the themes:</b> about 750 (Nifty 500, Microcap 250, F&amp;O) with ₹5 cr+ average daily turnover and a price of ₹30+. Prices are adjusted for splits, bonuses and known demergers. Rebuilt with the end-of-day refresh. Not investment advice.</p>
     </details>
     </details>
   </section>

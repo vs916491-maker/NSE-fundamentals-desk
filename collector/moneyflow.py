@@ -64,6 +64,7 @@ RS_MIN, THEME_MIN, SIGNS_MIN = 0.60, 0.50, 2
 UDR_MIN, SURGE_MIN = 1.1, 1.1
 TRAIL, MAX_DAYS, WAIT = 4.0, 90, 10
 TOP_N = 10
+OFF_PAGE = ("stocks", "ideas", "record", "fii", "strong", "n500_above200")
 COST = 0.3                  # round trip, %
 SLOTS, S_RS, S_TRAIL, S_NEAR = 8, 0.80, 6.0, 0.10     # strong list; S_NEAR = within 10% of the 1-year high
 INV_DLV, INV_MAX = 0.05, 8              # invest list
@@ -907,6 +908,7 @@ def build(n, data_dir, cache_dir, jload, jsave, last: date, names, mcap, hold, f
     for i in ideas:
         t = th.get(i["theme"])
         i["tlabel"], i["tscore"] = (t["flow"], t["score"]) if t else (None, None)
-    jsave(path, out)
+    # worked out and logged, but not on the page since 1 Jan 2027 (his request: too bulky)
+    jsave(path, {k: v for k, v in out.items() if k not in OFF_PAGE})
     print(f"::notice title=Money flow::{as_of}: {len(stocks)} stocks, {len(out['themes'])} themes, {len(em)} emerging, surge scan of {out['surge']['scanned']}: {len(out['surge']['buy'])} to buy, {len(out['surge']['wait'])} waiting, {len(out['strong']['rows'])} strong, {len(out['invest'])} invest, {len(ideas)} short-term setups, FII sector data to {(out['fii'] or {}).get('to')}")
     return out
