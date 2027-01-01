@@ -37,12 +37,15 @@ async function getJSON(path) {
 const TV_MOBILE = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
   (window.matchMedia && matchMedia("(pointer: coarse)").matches && Math.min(screen.width, screen.height) < 900);
 const tvSym = (s) => String(s).toUpperCase().replace(/[&-]/g, "_");
-const tvHref = (s) => TV_MOBILE
-  ? `https://www.tradingview.com/symbols/NSE-${encodeURIComponent(tvSym(s))}/`
-  : `https://www.tradingview.com/chart/?symbol=${encodeURIComponent("NSE:" + tvSym(s))}&interval=D`;
+const tvHref = (s, x = "NSE") => TV_MOBILE
+  ? `https://www.tradingview.com/symbols/${x}-${encodeURIComponent(tvSym(s))}/`
+  : `https://www.tradingview.com/chart/?symbol=${encodeURIComponent(x + ":" + tvSym(s))}&interval=D`;
 const CHART_SVG = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><line x1="4" y1="2" x2="4" y2="14" stroke="currentColor" stroke-width="1.4"/><rect x="2.2" y="5" width="3.6" height="6" rx=".6" fill="currentColor"/><line x1="11" y1="1.5" x2="11" y2="12.5" stroke="currentColor" stroke-width="1.4"/><rect x="9.2" y="3.5" width="3.6" height="6" rx=".6" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>';
-const chartLink = (s) => s ? `<a class="chart-link" href="${tvHref(s)}" target="_blank" rel="noopener" title="Open ${esc(s)} chart on TradingView" aria-label="Open ${esc(s)} chart on TradingView">${CHART_SVG}</a>` : "";
+const chartLink = (s, x) => s ? `<a class="chart-link" href="${tvHref(s, x)}" target="_blank" rel="noopener" title="Open ${esc(s)} chart on TradingView" aria-label="Open ${esc(s)} chart on TradingView">${CHART_SVG}</a>` : "";
 const symLink = (s) => `<span class="sym" data-sym="${esc(s)}">${esc(s)}</span>${chartLink(s)}`;
+/* BSE-only and SME companies have no page on this site: the symbol opens the exchange's own page */
+const exHref = (r) => /^https:\/\//.test(r.u || "") ? r.u : `https://www.nseindia.com/get-quotes/equity?symbol=${encodeURIComponent(r.sym || r.s)}`;
+const exSym = (r) => { const s = r.sym || r.s; return `<a class="exsym" href="${esc(exHref(r))}" target="_blank" rel="noopener" title="Open ${esc(s)} on ${esc(r.x)}'s site">${esc(s)}</a>${chartLink(s, r.x)}`; };
 
 // ---------- theme ----------
 (function theme() {
@@ -1488,6 +1491,7 @@ const MF_SCOLS = [
   { key: "mcap", label: "MCap ₹cr", f: (r) => cr(r.mcap) },
 ];
 const mfAlso = (l) => (l || []).map((x) => `<span class="sym" data-sym="${esc(x.s)}" title="${esc(x.d + ": " + x.t)}">${esc(x.s)}</span>`).join(", ");
+const mfSmall = (l) => (l || []).map((x) => `<a class="exsym" href="${esc(/^https:\/\//.test(x.f || "") ? x.f : exHref(x))}" target="_blank" rel="noopener" title="${esc(`${x.n}, ${x.x}${x.sme ? " SME" : ""}${x.mcap ? `, market cap ₹${Math.round(x.mcap)} cr` : ""}. ${x.d}: ${x.t}`)}">${esc(x.s)}</a>`).join(", ");
 const mfHead = (h) => h ? `<div class="regime"><b class="up">Money in:</b> ${esc(h.in.join(", ") || "no theme clearly")} &nbsp;·&nbsp; <b class="down">Money out:</b> ${esc(h.out.join(", ") || "no theme clearly")}</div>` : "";
 const MF_STATE = { new: ["vb1", "New"], open: ["vn", "Hold"], sell: ["vr2", "Exit"] };
 const MF_HOLD = [
@@ -1512,7 +1516,7 @@ const MF_INV = [
 ];
 const MF_DO = { new: ["vb1", "New surge"], bounce: ["vb2", "Bounce"], holding: ["vb1", "Holding gain"] };
 const MF_SURGE = [
-  { key: "sym", label: "Stock", l: 1, f: (r) => `${symLink(r.sym)}<span class="name">${esc(r.ind || r.name || "")}</span>`, sv: (r) => r.sym },
+  { key: "sym", label: "Stock", l: 1, f: (r) => `${r.x === "BSE" ? exSym(r) + ' <span class="vtag vn">BSE only</span>' : symLink(r.sym)}<span class="name">${esc(r.ind || r.name || "")}</span>`, sv: (r) => r.sym },
   { key: "do", label: "Setup", l: 1, sv: (r) => ({ new: 3, bounce: 2, holding: 1 }[r.do] || 0) * 100 - r.age, f: (r) => `<span class="vtag ${MF_DO[r.do][0]}">${MF_DO[r.do][1]}</span>${r.from ? `<span class="name">from ${esc(r.from)}, ${inr(r.bvol, 1)}× volume</span>` : ""}` },
   { key: "now", label: "Price ₹", f: (r) => inr(r.now, 2) },
   { key: "stop", label: "Stop ₹", f: (r) => `<span class="down">${inr(r.stop, 2)}</span>` },
@@ -1535,15 +1539,36 @@ function mfSurge(d) {
   $("#mfLight").innerHTML = `<div class="regime mflight ${z[0]}"><b class="${z[1]}">${z[2]}</b>${s.breadth}% of traded stocks are above their 200-day average (${s.breadth_1m}% a month ago). ${z[3]}
     <span class="dim">Average result per trade, 2019 to 2026: above 70% +11%, 50% or below +12%, in between about 0%.</span></div>`;
   table($("#mfSurge"), "mfg2", MF_SURGE, s.buy, ["do", false]);
-  const list = (l, v) => l.map((r) => `<span class="sym" data-sym="${esc(r.sym)}">${esc(r.sym)}</span>${v ? " " + pct(r.ret) : ""}`).join(" · ") || "none";
-  $("#mfSurgeNote").innerHTML = `<p class="note">${s.scanned} NSE companies trading ₹5 cr+ a day were scanned. <b>Holding gain</b> = still above its surge-day close. <b>Bounce</b> = fell 5% or more to a moving average or the surge level, then rose 2%+ on 1.5× volume. Leave after a close below the stop.</p>
+  const list = (l, v) => l.map((r) => `${r.x === "BSE" ? exSym(r) : `<span class="sym" data-sym="${esc(r.sym)}">${esc(r.sym)}</span>`}${v ? " " + pct(r.ret) : ""}`).join(" · ") || "none";
+  $("#mfSurgeNote").innerHTML = `<p class="note">${s.scanned} companies trading ₹5 cr+ a day were scanned${s.bse == null ? " (NSE only today)" : `: NSE, plus ${s.bse} listed only on BSE`}. <b>Holding gain</b> = still above its surge-day close. <b>Bounce</b> = fell 5% or more to a moving average or the surge level, then rose 2%+ on 1.5× volume. Leave after a close below the stop.</p>
     <p class="note"><b>Watch for a bounce (${s.wait.length}):</b> ${list(s.wait)}</p>
     ${s.exit.length ? `<p class="note"><b class="down">Exit today:</b> ${list(s.exit, 1)}</p>` : ""}
     <p class="note"><b>Tested on every NSE stock since 2019, delisted ones included:</b> 1,931 surges, about +8% each after costs, held 6 months at most, but <b>only 48% won</b>: a few big winners made the profit. Last 12 months: ${s.year.n} surges, ${s.year.win}% won, average ${s.year.ret > 0 ? "+" : ""}${s.year.ret}%.</p>
     <details class="more"><summary>Failed, older and closed surges</summary><p class="note"><b>Failed (gave back the whole surge):</b> ${list(s.failed, 1)}</p><p class="note"><b>Older, still open:</b> ${list(s.older, 1)}</p><p class="note"><b>Recently closed:</b> ${list(s.closed, 1)}</p></details>`;
 }
+const MF_SME = [
+  { key: "sym", label: "Stock", l: 1, sv: (r) => r.sym, f: (r) => `${exSym(r)}<span class="name">${esc(r.name || "")}</span><span class="name">${esc(r.x)} SME${r.em && r.em.length ? " · " + esc(r.em.join(", ")) : ""}</span>` },
+  { key: "do", label: "Setup", l: 1, sv: (r) => (r.ran ? 0 : 1000) + ({ new: 3, bounce: 2, holding: 1 }[r.do] || 0) * 100 - r.age, f: (r) => `<span class="vtag ${MF_DO[r.do][0]}">${{ new: "New breakout", bounce: "Pullback recovered", holding: "Holding breakout" }[r.do]}</span><span class="name">${r.from ? `from ${esc(r.from)}, ${inr(r.bvol, 1)}× volume` : `${esc(shortDate(r.d).replace(/ \d{4}$/, ""))}: ${r.move > 0 ? "+" : ""}${inr(r.move, 1)}% on ${inr(r.vol, 1)}× volume`}</span>` },
+  { key: "warn", label: "Warnings", l: 1, sv: (r) => (r.ran ? 2 : 0) + (r.asm ? 1 : 0), f: (r) => { const w = [r.ran ? `<b>Already run up:</b> ${inr(r.up50)}% above its 50-day average${r.before > 50 ? `, +${inr(r.before)}% in the 6 months before` : ""}` : "", r.asm == null ? "Surveillance status could not be read" : r.asm ? `<b>Under surveillance:</b> ${esc(r.asm)}` : "", r.t2t ? "Trade for trade: delivery only" : ""].filter(Boolean); return w.length ? `<span class="mfsw">${w.join("<br>")}</span>` : '<span class="dim">none</span>'; } },
+  { key: "now", label: "Price ₹", f: (r) => inr(r.now, 2) },
+  { key: "stop", label: "Stop ₹", f: (r) => `<span class="down">${inr(r.stop, 2)}</span><span class="name">${inr((1 - r.stop / r.now) * 100)}% below</span>` },
+  { key: "ret", label: "Since breakout", f: (r) => r.do === "new" ? '<span class="dim">–</span>' : pct(r.ret) },
+  { key: "lot", label: "One lot ₹", f: (r) => r.lot == null ? "–" : inr(r.lot) },
+  { key: "val", label: "Traded a day ₹cr", f: (r) => inr(r.val, 1) },
+  { key: "mcap", label: "MCap ₹cr", f: (r) => cr(r.mcap) },
+];
+function mfSme(d) {
+  const r = d.sme, box = $("#mfSmeBox"); box.hidden = false;
+  if (!r) { $("#mfSmeSum").textContent = "SME Radar: not available today"; $("#mfSme").innerHTML = ""; $("#mfSmeNote").innerHTML = '<p class="note">The SME boards could not be read at the last refresh.</p>'; return; }
+  const ok = r.rows.filter((x) => !x.ran).length, list = (l, v) => l.map((x) => exSym(x) + (v ? " " + pct(x.ret) : "")).join(" · ") || "none";
+  $("#mfSmeSum").textContent = `SME Radar: ${r.rows.length} small-company breakout${r.rows.length === 1 ? "" : "s"}${r.rows.length ? `, ${ok} not yet run up` : ""}`;
+  table($("#mfSme"), "mfsme", MF_SME, r.rows, ["do", false]);
+  $("#mfSmeNote").innerHTML = `<p class="note"><b>High risk.</b> In a rough test of 106 BSE SME breakouts (2023 to 2026, 2% costs) the average gain was 14%, but the typical trade lost 8% and only 41% won. Without the best 5% of trades the average was about 1%.${r.year.n ? ` Last 12 months on both boards: ${r.year.n} breakouts, ${r.year.win}% won, average ${r.year.ret > 0 ? "+" : ""}${r.year.ret}%.` : ""}</p>
+    <p class="note">${r.scanned} of ${inr(r.listed)} companies on the NSE and BSE SME boards trade ₹1 cr+ a day. <b>New breakout</b> = up 5%+ on 3× volume to the highest close of 60 sessions. <b>Pullback recovered</b> = fell 5%+ to a moving average or the breakout level, then rose 2%+ on 1.5× volume. You can only buy and sell whole lots.</p>
+    <p class="note"><b>Watch for a recovery (${r.wait.length}):</b> ${list(r.wait)}</p>${r.exit.length ? `<p class="note"><b class="down">Exit today:</b> ${list(r.exit, 1)}</p>` : ""}`;
+}
 function mfShort(d) {
-  mfSurge(d);
+  mfSurge(d); mfSme(d);
   const s = d.strong || { rows: [], stats: {}, closed: [] }, rows = s.rows.map((r) => { const risk = Math.max(0, (1 - r.stop / r.now) * 100); return { ...r, risk, size: Math.min(12.5, 100 / Math.max(risk, 8)) }; });
   const n = (k) => rows.filter((r) => r.st === k).length;
   table($("#mfStrong"), "mfh", MF_HOLD, rows, ["st", false]);
@@ -1557,7 +1582,7 @@ function mfList(title, cls, rows, key, none) {
   return `<div class="tcard mfcol ${cls}"><h4>${title}</h4>` + (rows.length ? `<ul>` + rows.map((r) => `<li>
     <div class="mfline"><b>${esc(r.name)}</b>${mfTag(r.flow)}<span class="mfsc">${r.score} ${mfChg(r.chg5)}</span></div>
     <div class="mfsub">Delivery flow ${mfFlow(r.dflow)} · ${pct(r.rs1m)} vs Nifty 500 in 1 month · ${r.up} of ${r.n} stocks up${key === "buy" && r.up / r.n < 0.35 ? ' <b class="mfwarn">(narrow: only a few stocks are rising)</b>' : ""}${r.inst ? ` · bulk/block ${netv(r.inst)} cr` : ""}</div>
-    <div class="mfsub">${key === "buy" ? "Most accumulated" : "Most sold"}: ${mfSyms((r[key] || []).filter((x) => key === "buy" ? x.f > 0 : x.f < 0))}</div>${key === "buy" && r.also && r.also.length ? `<div class="mfsub">Also entering: ${mfAlso(r.also)}</div>` : ""}</li>`).join("") + "</ul>" : `<p class="note">${none}</p>`) + "</div>";
+    <div class="mfsub">${key === "buy" ? "Most accumulated" : "Most sold"}: ${mfSyms((r[key] || []).filter((x) => key === "buy" ? x.f > 0 : x.f < 0))}</div>${key === "buy" && r.also && r.also.length ? `<div class="mfsub">Also entering: ${mfAlso(r.also)}</div>` : ""}${key === "buy" && r.small && r.small.length ? `<div class="mfsub">BSE and SME companies: ${mfSmall(r.small)}</div>` : ""}</li>`).join("") + "</ul>" : `<p class="note">${none}</p>`) + "</div>";
 }
 function mfIdea(x, i) {
   const bo = x.kind === "BO";
@@ -1595,11 +1620,11 @@ async function renderFlow() {
     $(el).querySelectorAll("button").forEach((b) => b.onclick = () => { S[key] = b.dataset.v; render(); }); };
   pickSeg("#mfView", [...(em.length ? [["emerging", `Emerging (${em.length})`]] : []), ["themes", `Themes (${d.themes.length})`], ["industries", `Industries (${d.industries.length})`]], "mfView");
   const g = d[S.mfView];
-  $("#mfNote").innerHTML = "<b>Money in</b> = ahead of the Nifty 500 and bought for delivery. <b>Early buying</b> = delivery buying has started, the price is not ahead yet. <b>Price only</b> = price is strong but delivery does not confirm. <b>Money out</b> = weak and sold. The number is the flow score (0–100), the arrow its change in a week." + (S.mfView === "emerging" ? " <b>Also entering</b> = companies outside the list whose filings in the last 60 days mention the theme: leads to read, not counted in the score." : "");
+  $("#mfNote").innerHTML = "<b>Money in</b> = ahead of the Nifty 500 and bought for delivery. <b>Early buying</b> = delivery buying has started, the price is not ahead yet. <b>Price only</b> = price is strong but delivery does not confirm. <b>Money out</b> = weak and sold. The number is the flow score (0–100), the arrow its change in a week." + (S.mfView === "emerging" ? " <b>Also entering</b> = companies outside the list whose filings in the last 60 days mention the theme: leads to read, not counted in the score. <b>BSE and SME companies</b> = the same for companies listed only on BSE or on an SME board, of any size: click one to open the filing." : "");
   const inn = g.filter((r) => r.flow === "Money in" || r.flow === "Early buying").slice(0, 8), out = g.filter((r) => r.flow === "Money out").sort((a, b) => a.score - b.score).slice(0, 8);
   $("#mfCols").innerHTML = mfList("Money coming in", "mfin", inn, "buy", "No group has clear delivery buying now.") + mfList("Money leaving", "mfout", out, "sell", "No group shows clear selling now.");
   $("#mfAllSum").textContent = `See all ${g.length} ${S.mfView === "emerging" ? "emerging themes" : S.mfView} in a table (sortable)`;
-  table($("#mfTable"), "mfg", S.mfView === "emerging" ? [...MF_COLS, { key: "also", label: "Also entering", l: 1, f: (r) => mfAlso(r.also) || '<span class="dim">–</span>', sv: (r) => (r.also || []).length }] : MF_COLS, g, ["score", false]);
+  table($("#mfTable"), "mfg", S.mfView === "emerging" ? [...MF_COLS, { key: "also", label: "Also entering", l: 1, f: (r) => mfAlso(r.also) || '<span class="dim">–</span>', sv: (r) => (r.also || []).length }, { key: "small", label: "BSE and SME companies", l: 1, f: (r) => mfSmall(r.small) || '<span class="dim">–</span>', sv: (r) => (r.small || []).length }] : MF_COLS, g, ["score", false]);
   // ideas
   const by = {}; d.ideas.forEach((x) => { by[x.theme] = (by[x.theme] || 0) + 1; });
   const big = Object.entries(by).sort((a, b) => b[1] - a[1])[0];
