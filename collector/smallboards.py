@@ -414,13 +414,12 @@ def papers(n, themes, filed, who, path, jload, jsave, minutes=8):
     have = old.get("c") or {} if old.get("w") == words else {}         # the word lists changed: count again
     todo = []
     for k, l in filed.items():
-        best = next((r for r in l if r[3] and re.search(r"investor presentation", r[1] + " " + r[2], re.I)), None) or next((r for r in l if r[3] and re.search(r"press release|media release", r[1] + " " + r[2], re.I)), None)
-        if best and (have.get(k) or {}).get("f") != best[3] and not (k in have and have[k]["d"] >= best[0]):
-            todo.append((k, best))
+        cand = [r for r in l if r[3] and re.search(r"investor presentation|press release|media release", r[1] + " " + r[2], re.I)][:3]
+        if cand and not (k in have and have[k]["d"] >= cand[0][0]):
+            todo.append((k, cand))
     pats = [(t["theme"], re.compile(t["keywords"], re.I)) for t in themes]
 
-    def one(x):
-        k, (d, _, _, u) = x
+    def read(k, u):
         if who[k]["ex"] == "BSE":
             try:
                 raw = _bse().get(u, tries=1)
@@ -431,7 +430,20 @@ def papers(n, themes, filed, who, path, jload, jsave, minutes=8):
                 _loc.n = type(n)()
             raw = _loc.n.get(u, raw=True, tries=2)
         t = _pdf_text(raw) if raw[:5] == b"%PDF-" and len(raw) < 25e6 else ""
-        have[k] = {"d": d, "f": u, "n": len(t), "t": {name: c for name, c in ((a, len(rx.findall(t))) for a, rx in pats) if c}}
+        return {"f": u, "t": {name: c for name, c in ((a, len(rx.findall(t))) for a, rx in pats) if c}}
+
+    def one(x):
+        k, cand = x                         # up to 3 papers: the newest is often only a covering letter
+        got = []
+        for r in cand:
+            try:
+                got.append(read(k, r[3]))
+            except Exception as e:  # noqa: BLE001
+                log.info("paper of %s: %s", k, str(e)[:100])
+            if got and max(got[-1]["t"].values(), default=0) >= 2 * P_MIN:
+                break
+        if got:
+            have[k] = {"d": cand[0][0], **max(got, key=lambda g: max(g["t"].values(), default=0))}
     _each(todo, one, minutes)
     jsave(path, {"w": words, "c": {k: have[k] for k in sorted(have) if k in who}})
     log.info("company papers: %d to read, %d on file", len(todo), len(have))
