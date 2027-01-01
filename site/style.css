@@ -434,3 +434,5 @@ details.method ul { padding-left: 18px; }
 .mflight { font-size: 14px; margin-top: 8px; } .mflight > b { display: block; font-size: 16px; margin-bottom: 2px; }
 #mfSurgeNote { margin-top: 8px; }
 @media (max-width: 640px) { #mfSurge .name { max-width: 110px; } #mfSurge td, #mfSurge th { padding: 8px 7px; } }
+/* 12 tabs on one line on a laptop */
+@media (min-width: 761px) { .tabs a { padding-left: 9px; padding-right: 9px; font-size: 14px; } }

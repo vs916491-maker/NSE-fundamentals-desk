@@ -36,6 +36,7 @@
 
 <nav class="tabs" role="tablist">
   <a href="#today" data-tab="today">Today</a>
+  <a href="#trend" data-tab="trend">Trend Overview</a>
   <a href="#ideas" data-tab="ideas">Ideas</a>
   <a href="#news" data-tab="news">Market News</a>
   <a href="#fii" data-tab="fii">FII/DII Activity</a>
@@ -59,6 +60,8 @@
     </div>
     <div id="feed" class="feed"></div>
   </section>
+
+  <section id="tab-trend" class="tab" hidden><div id="trendHost" data-css="trend.css?v=__V__"></div></section>
 
   <section id="tab-ideas" class="tab" hidden>
     <div id="ideasTop"></div>
@@ -299,6 +302,7 @@
 </footer>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="config.js?v=__V__"></script>
+<script src="trend.js?v=__V__"></script>
 <script src="app.js?v=__V__"></script>
 </body>
 </html>

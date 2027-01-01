@@ -1588,6 +1588,7 @@ async function render() {
     const day = S.date ? await loadDay(S.date) : { announcements: [], results: [], holdings: [], deals: [] };
     if (my !== rendering) return;
     if (tab === "today") { renderToday(day); renderFlowsCompact().catch(console.error); }
+    else if (tab === "trend") await Trend.render();
     else if (tab === "ideas") await renderIdeas();
     else if (tab === "fii") await renderFii();
     else if (tab === "news") await renderNews();
@@ -1646,7 +1647,7 @@ async function init() {
   gq.addEventListener("focus", ensureSearch);
   gq.addEventListener("change", async () => { await goToStock(gq.value); gq.value = ""; gq.blur(); });
   document.addEventListener("click", (e) => { const s = e.target.closest(".sym"); if (s) location.hash = "#stock/" + encodeURIComponent(s.dataset.sym); });
-  window.addEventListener("hashchange", render);
+  window.addEventListener("hashchange", () => { if (currentTab() === "trend") window.scrollTo(0, 0); render(); });
   render();
 }
 init();
