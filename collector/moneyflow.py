@@ -659,6 +659,8 @@ def surge_list(f, names, ind, deals, n5, back=250, signals=None, cost=COST):
     n5 = n5.reindex(ix).ffill().to_numpy()
     day, vr, r6, clv = x["day"].to_numpy(), x["vr"].to_numpy(), x["r6"].to_numpy(), f["clv"].to_numpy()
     e20, e50 = (f["c"].ewm(span=k, min_periods=k).mean().to_numpy() for k in (20, 50))
+    if list(sig.columns) != list(cols):         # everything below goes by position
+        raise RuntimeError("surge signals: the columns do not match the prices")
     S, end, rows, until = sig.fillna(False).to_numpy(dtype=bool), len(ix) - 1, [], {}
 
     def bounce(i, j):

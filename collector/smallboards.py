@@ -168,6 +168,7 @@ def _tables(raw, ca, ix):
     raw = raw.copy()
     raw["date"] = pd.to_datetime(raw["date"])
     T = {c: raw.pivot_table(index="date", columns="symbol", values=c, aggfunc="last").reindex(ix) for c in M.COLS[2:]}
+    T = {k: v.reindex(columns=T["close"].columns) for k, v in T.items()}     # a stock without delivery data must not shift the columns
     M.adjust(T, pd.DataFrame([(s, x, 1 / f) for s, v in ca.items() for x, f in v], columns=["symbol", "ex_date", "factor"]))
     C = T["close"]
     day = C.ffill().pct_change(fill_method=None).abs()
