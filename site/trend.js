@@ -1,4 +1,6 @@
-/* Trend Overview tab: the Overview page of the Sector Strength site (Market Trend Analysis), moved here on
+/* Two tabs moved here from the Sector Strength site: Trend Overview (#trend) and My Trades (#trades, private cash-trade
+   log in the table cash_trades; its evening stop check runs from the fno-desk repo, desk/cash_journal.py).
+   Trend Overview = the Overview page of the Sector Strength site (Market Trend Analysis), moved here on
    1 Jan 2027 so that one site holds both fundamentals and technicals (his request). Views: #trend (overview)
    and #trend/KEY (one sector, opened from a row). The numbers are still made every evening by the
    Nifty-sector-strength repo (docs table, keys ss_<name>): keep that repo's jobs running.
@@ -6,9 +8,10 @@
    each other. Uses `sb` and `getJSON` from app.js. */
 "use strict";
 window.Trend = (() => {
-const state = { bench: "NIFTY500", group: "Sectoral", fnoOnly: false, sel: null, tail: 4, memberSort: { key: "score", dir: -1 } };
+const state = { bench: "NIFTY500", group: "Sectoral", fnoOnly: false, sel: null, tail: 4, memberSort: { key: "score", dir: -1 }, pendingTrade: null };
 const cache = {};
-let host, root, app, scanTimer = null, loadedAt = 0;
+let host, root, app, scanTimer = null, loadedAt = 0;     // host, root, app = those of the tab being shown
+const mounted = {};
 const QUAD = ["Leading", "Weakening", "Lagging", "Improving"];
 const LVAR = { Green: "--q-leading", Amber: "--q-weakening", Red: "--q-lagging" };
 const QVAR = { Leading: "--q-leading", Weakening: "--q-weakening", Lagging: "--q-lagging", Improving: "--q-improving" };
@@ -1386,35 +1389,369 @@ function scanButton() {
   return btn;
 }
 
+// ------------------------------------------------------------------ My Trades (cash market; table cash_trades)
+const COST_PCT = 0.25;              // default delivery costs when no charges are entered
+const RULES = {
+  stop_target: "Only when my stop is hit (target and 50-day are just warnings)",
+  manual: "Never: I close it myself",
+};
+const inr = (v) => (isNum(v) ? `${v < 0 ? "−" : ""}₹${Math.abs(v).toLocaleString("en-IN", { maximumFractionDigits: 0 })}` : "–");
+const todayISO = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+
+/* An update the database refused (window over) comes back with no rows changed. */
+const lockedMsg = (ex) => /no rows/i.test(ex.message) ? "this trade is now locked (the 7:40 pm check has run). Reload the page." : ex.message;
+async function tradesQuery(fn) {
+  const { data, error } = await fn(sb.from("cash_trades"));
+  if (error) throw new Error(/relation .* does not exist|cash_trades/i.test(error.message)
+    ? "the cash_trades table is not set up yet (run supabase/003_cash_trades.sql in Supabase)" : error.message);
+  return data;
+}
+/* A trade closed by hand can be fixed (edited or re-opened) until the next weekday 19:40 IST
+   check; trades closed by the evening job, or older ones, stay locked. Same rule in the
+   database (fno-desk supabase/011_fix_closed_trades.sql, trade_fix_until). */
+function fixUntil(t) {
+  if (t.status !== "closed" || !t.closed_at) return null;
+  const IST = 5.5 * 3600e3, c = new Date(Date.parse(t.closed_at) + IST);   // IST clock in UTC fields
+  for (let i = 0; i < 5; i++) {
+    const d = new Date(Date.UTC(c.getUTCFullYear(), c.getUTCMonth(), c.getUTCDate() + i, 19, 40));
+    if (d.getUTCDay() >= 1 && d.getUTCDay() <= 5 && d > c) return new Date(d.getTime() - IST);
+  }
+  return null;
+}
+const canFix = (t) => { const u = fixUntil(t); return !!u && Date.now() < u.getTime(); };
+const fixLabel = (t) => {
+  const u = fixUntil(t), sameDay = u && u.toDateString() === new Date().toDateString();
+  return u ? `until ${sameDay ? "" : `${u.toLocaleDateString("en-IN", { weekday: "short" })} `}7:40 pm` : "";
+};
+
+function netOf(t, exit) {
+  const qty = +t.qty, entry = +t.entry;
+  const cost = isNum(t.charges) ? t.charges : entry * qty * COST_PCT / 100;
+  const net = (exit - entry) * qty - cost;
+  return { pnl_inr: +net.toFixed(2), net_pct: +((net / (entry * qty)) * 100).toFixed(3) };
+}
+
+/* "I took this trade" anywhere on the site: opens My Trades with the form filled in. */
+function takeTrade(prefill) { state.pendingTrade = prefill; if (location.hash === "#trades") route(); else location.hash = "#trades"; }
+
+function tradeDialog(prefill, onSaved) {
+  if (prefill && prefill.id && prefill.status === "closed" && !canFix(prefill)) return;   // closed trades lock after the 7:40 pm check
+  const dlg = root.getElementById("dlg");
+  const t = { entry_date: todayISO(), ...prefill };
+  const isClosed = !!(t.id && t.status === "closed");
+  if (!RULES[t.exit_rule]) t.exit_rule = "stop_target";   // older trades used "system"
+  const field = (label, name, attrs = {}, wide = false) =>
+    h("label", { class: wide ? "wide" : null }, label, h("input", { name, value: t[name] ?? "", ...attrs }));
+  const err = h("p", { class: "err", role: "alert" });
+  const warn = h("p", { class: "warn-box", role: "status", hidden: true });
+  const checkResults = async (sym) => {
+    const st = await load("stocks").catch(() => null);
+    const r = st?.results?.[String(sym || "").trim().toUpperCase()];
+    if (r && r.days >= 0 && r.days <= 7) {
+      warn.textContent = `${String(sym).toUpperCase()} announces quarterly results ${r.days === 0 ? "today" : `on ${fmtDate(r.date)} (in ${r.days} day${r.days > 1 ? "s" : ""})`}. The price can gap through your stop on the news; consider waiting or a smaller position.`;
+      warn.hidden = false;
+    } else warn.hidden = true;
+  };
+  const form = h("form", { method: "dialog" },
+    h("h2", null, t.id ? `Edit ${t.symbol}` : t.symbol ? `I took this trade: ${t.symbol}` : "Add a trade"),
+    warn,
+    h("p", { class: "note" }, `Cash-market buy (delivery). P&L = (exit − buy) × quantity − charges; if you leave charges empty, ${COST_PCT}% of the buy value is deducted.`),
+    h("div", { class: "form-grid" },
+      field("Symbol (NSE)", "symbol", { required: true, autocapitalize: "characters" }),
+      field("Buy date", "entry_date", { type: "date", required: true }),
+      field("Buy price", "entry", { type: "number", step: "any", min: "0", required: true }),
+      field("Quantity", "qty", { type: "number", step: "1", min: "1", required: true }),
+      field("Stop", "stop", { type: "number", step: "any", min: "0" }),
+      field("Target (optional)", "target", { type: "number", step: "any", min: "0" }),
+      h("label", { class: "wide" }, "Exit rule", h("select", { name: "exit_rule" },
+        Object.entries(RULES).map(([k, l]) => h("option", { value: k, selected: t.exit_rule === k || null }, l)))),
+      field("Setup", "setup", { placeholder: "e.g. Breakout, Pullback" }),
+      field("Charges ₹ (optional)", "charges", { type: "number", step: "any", min: "0" }),
+      h("label", { class: "wide" }, "Notes", h("textarea", { name: "notes" }, t.notes || "")),
+      ...(isClosed ? [
+        field("Sell price", "exit", { type: "number", step: "any", min: "0", required: true }),
+        field("Sell date", "exit_date", { type: "date", required: true }),
+        field("Reason", "exit_reason", {}, true)] : [])),
+    isClosed ? h("p", { class: "note" }, `This trade is closed. You can fix it ${fixLabel(t)}; after that it is locked.`) : null,
+    err,
+    h("div", { class: "btn-row" },
+      h("button", { class: "btn primary", type: "submit" }, "Save trade"),
+      h("button", { class: "btn", type: "button", onclick: () => dlg.close() }, "Cancel")));
+  form.querySelector("input[name=symbol]").addEventListener("change", (e) => checkResults(e.target.value));
+  if (t.symbol && t.status !== "closed") checkResults(t.symbol);
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const v = Object.fromEntries(new FormData(form).entries());
+    const row = {
+      symbol: v.symbol.trim().toUpperCase(), entry_date: v.entry_date, entry: +v.entry, qty: +v.qty,
+      stop: v.stop ? +v.stop : null, target: v.target ? +v.target : null, exit_rule: v.exit_rule,
+      setup: v.setup || null, charges: v.charges !== "" ? +v.charges : null, notes: v.notes || null,
+    };
+    if (row.stop && row.stop >= row.entry) { err.textContent = "The stop must be below the buy price."; return; }
+    if (isClosed) {
+      Object.assign(row, { exit: +v.exit, exit_date: v.exit_date, exit_reason: v.exit_reason || null });
+      if (row.exit_date < row.entry_date) { err.textContent = "The sell date is before the buy date."; return; }
+    }
+    try {
+      if (t.id) {
+        if (isClosed) Object.assign(row, netOf({ ...t, ...row }, row.exit));
+        const saved = await tradesQuery((q) => q.update(row).eq("id", t.id).select("id"));
+        if (isClosed && (!saved || !saved.length)) throw new Error("no rows");
+      } else {
+        await tradesQuery((q) => q.insert({ ...row, status: "open", grade: t.grade || null, sector: t.sector || null, source: t.source || "manual" }));
+      }
+      dlg.close();
+      onSaved && onSaved();
+    } catch (ex) { err.textContent = `Could not save: ${isClosed ? lockedMsg(ex) : ex.message}`; }
+  });
+  dlg.replaceChildren(form);
+  if (!dlg.open) dlg.showModal();
+}
+
+/* Undo a close made by mistake (only inside the fix window). */
+async function reopenTrade(t, onSaved) {
+  if (!confirm(`Reopen ${t.symbol}? The sale (${fmtNum(t.exit, 2)} on ${fmtDate(t.exit_date)}) is removed and the trade goes back to Open.`)) return;
+  try {
+    const rows = await tradesQuery((q) => q.update({ status: "open", exit: null, exit_date: null, exit_reason: null, pnl_inr: null, net_pct: null })
+      .eq("id", t.id).select("id"));
+    if (!rows || !rows.length) throw new Error("no rows");
+    onSaved && onSaved();
+  } catch (ex) { alert(`Could not reopen: ${lockedMsg(ex)}`); }
+}
+
+function closeTradeDialog(t, onSaved) {
+  const dlg = root.getElementById("dlg");
+  const err = h("p", { class: "err", role: "alert" });
+  const form = h("form", { method: "dialog" },
+    h("h2", null, `Sell ${t.symbol}`),
+    h("p", { class: "note" }, `Bought ${fmtNum(t.qty)} at ${fmtNum(t.entry, 2)} on ${fmtDate(t.entry_date)}.`),
+    h("div", { class: "form-grid" },
+      h("label", null, "Sell price", h("input", { name: "exit", type: "number", step: "any", min: "0", required: true, value: t.last_close ?? "" })),
+      h("label", null, "Sell date", h("input", { name: "exit_date", type: "date", value: todayISO(), required: true })),
+      h("label", { class: "wide" }, "Reason", h("input", { name: "exit_reason", value: "Sold by hand" }))),
+    err,
+    h("div", { class: "btn-row" }, h("button", { class: "btn primary", type: "submit" }, "Close trade"),
+      h("button", { class: "btn", type: "button", onclick: () => dlg.close() }, "Cancel")));
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const v = Object.fromEntries(new FormData(form).entries());
+    const exit = +v.exit;
+    try {
+      await tradesQuery((q) => q.update({ exit, exit_date: v.exit_date, exit_reason: v.exit_reason, status: "closed", alert: null, ...netOf(t, exit) }).eq("id", t.id));
+      dlg.close(); onSaved && onSaved();
+    } catch (ex) { err.textContent = ex.message; }
+  });
+  dlg.replaceChildren(form);
+  dlg.showModal();
+}
+
+function bigStat(k, v, d, cls) {
+  return h("div", { class: "stat" }, h("div", { class: "k" }, k), h("div", { class: `v ${cls || ""}` }, v), d ? h("div", { class: "d" }, d) : null);
+}
+
+async function viewTrades(app) {
+  const ses = await session();      // from app.js
+  if (!ses) { app.replaceChildren(h("p", { class: "empty" }, "Sign in to see your trades.")); return; }
+  if (state.pendingTrade) { const p = state.pendingTrade; state.pendingTrade = null; setTimeout(() => tradeDialog(p, () => route()), 0); }
+
+  const [rows, st] = await Promise.all([
+    tradesQuery((q) => q.select("*").order("entry_date", { ascending: false }).order("id", { ascending: false })),
+    load("stocks").catch(() => null)]);
+  const rerender = () => route();
+  const open = rows.filter((t) => t.status === "open"), closed = rows.filter((t) => t.status === "closed");
+
+  // latest price: the evening check's close, or the site's own close if that is newer
+  const price = (t) => {
+    const s = st?.stocks?.[t.symbol];
+    if (s && isNum(s.close) && (!t.last_date || st.as_of > t.last_date)) return { px: s.close, date: st.as_of };
+    return { px: t.last_close, date: t.last_date };
+  };
+  let invested = 0, openPnl = 0;
+  for (const t of open) {
+    const { px } = price(t);
+    invested += t.entry * t.qty;
+    if (isNum(px)) openPnl += (px - t.entry) * t.qty;
+  }
+  // closed trades older than 3 months are kept only as monthly totals (table trade_months)
+  let archive = [];
+  { const { data, error } = await sb.from("trade_months").select("*").eq("book", "cash"); if (!error && data) archive = data; }
+  const blank = () => ({ n: 0, pctN: 0, w: 0, sum: 0, gain: 0, loss: 0, inr: 0, inv: 0 });
+  const addTrade = (g, t) => {
+    g.n += 1; g.inv += t.entry * t.qty;
+    if (isNum(t.net_pct)) { g.pctN += 1; g.sum += t.net_pct; if (t.net_pct > 0) { g.w += 1; g.gain += t.net_pct; } else g.loss += t.net_pct; }
+    if (isNum(t.pnl_inr)) g.inr += t.pnl_inr;
+  };
+  const addMonth = (g, r) => {
+    g.n += r.trades; g.pctN += r.pct_count; g.w += r.wins; g.sum += r.sum_pct; g.gain += r.gain_pct;
+    g.loss += r.loss_pct; g.inr += r.pnl_inr; g.inv += r.invested;
+  };
+  // financial year (April–March), by the month a trade was sold; "2026-11" -> 2026 (FY 2026-27)
+  const sellMonth = (t) => String(t.exit_date || t.entry_date || "").slice(0, 7);
+  const fyOf = (m) => { const y = +m.slice(0, 4), mo = +m.slice(5, 7); return mo >= 4 ? y : y - 1; };
+  const fyLabel = (y) => `FY ${y}-${String((y + 1) % 100).padStart(2, "0")}`;
+  const now = new Date();
+  const curFy = now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
+  // totals at the top: current financial year only (starts fresh every 1 April)
+  const tot = blank();
+  closed.forEach((t) => { const m = sellMonth(t); if (m && fyOf(m) === curFy) addTrade(tot, t); });
+  archive.forEach((r) => { if (fyOf(r.month) === curFy) addMonth(tot, r); });
+  const lostN = tot.pctN - tot.w;
+  const pf = tot.loss < 0 ? tot.gain / Math.abs(tot.loss) : null;
+  const archivedN = archive.filter((r) => fyOf(r.month) === curFy).reduce((a2, r) => a2 + r.trades, 0);
+  const stats = h("div", { class: "stats six" },
+    bigStat("Closed trades", fmtNum(tot.n), `${open.length} open${archivedN ? ` · ${archivedN} as monthly totals` : ""}`),
+    bigStat("Win rate", tot.pctN ? `${Math.round((tot.w / tot.pctN) * 100)}%` : "–", `${tot.w} won, ${lostN} lost`),
+    bigStat("Net P&L in ₹", tot.n ? inr(tot.inr) : "–", "Closed trades, after charges", sign(tot.inr)),
+    bigStat("Net P&L in %", tot.inv ? fmtPct((tot.inr / tot.inv) * 100, 2) : "–", "Of the money put into closed trades", sign(tot.inr)),
+    bigStat("Avg win / loss", tot.pctN ? `${fmtPct(tot.w ? tot.gain / tot.w : null)} / ${fmtPct(lostN ? tot.loss / lostN : null)}` : "–",
+      isNum(pf) ? `Profit factor ${pf.toFixed(2)}` : "Net % per trade"),
+    bigStat("Open positions", inr(invested), open.length ? h("span", { class: sign(openPnl) }, `Unrealised ${inr(openPnl)} (${fmtPct(invested ? (openPnl / invested) * 100 : null)})`) : "Nothing open"));
+
+  // month by month, by the month the trade was closed (older months come from the monthly totals)
+  const months = {};
+  for (const t of closed) addTrade(months[String(t.exit_date || t.entry_date).slice(0, 7)] ||= blank(), t);
+  for (const r of archive) addMonth(months[r.month] ||= blank(), r);
+  const monthTable = h("table", { class: "static" },
+    h("thead", null, h("tr", null, ["Month", "Trades", "Won / lost", "Win rate", "Net ₹", "Net %", "Avg per trade"].map((c, i) => h("th", { class: i ? null : "l" }, c)))),
+    h("tbody", null, Object.keys(months).sort().reverse().map((m) => {
+      const g = months[m];
+      return h("tr", null, h("td", { class: "l name" }, fmtDate(`${m}-01`, { month: "short", year: "numeric" })), h("td", null, g.n),
+        h("td", null, `${g.w} / ${g.pctN - g.w}`), h("td", null, g.pctN ? `${Math.round((g.w / g.pctN) * 100)}%` : "–"),
+        h("td", { class: sign(g.inr) }, inr(g.inr)), h("td", { class: sign(g.inr) }, g.inv ? fmtPct((g.inr / g.inv) * 100, 2) : "–"),
+        h("td", { class: sign(g.sum) }, g.pctN ? fmtPct(g.sum / g.pctN, 2) : "–"));
+    })));
+
+  // year by year: completed financial years (Apr–Mar); the running year stays in the totals at the top
+  const years = {};
+  for (const m of Object.keys(months)) {
+    const y = fyOf(m);
+    if (y >= curFy) continue;
+    const g = years[y] ||= blank(), s = months[m];
+    for (const k of Object.keys(g)) g[k] += s[k];
+  }
+  const yearKeys = Object.keys(years).map(Number).sort((a2, b2) => b2 - a2);
+  const yearTable = h("table", { class: "static" },
+    h("thead", null, h("tr", null, ["Financial year", "Trades", "Won / lost", "Win rate", "Net ₹", "Net %", "Avg per trade", "Profit factor"].map((c, i) => h("th", { class: i ? null : "l" }, c)))),
+    h("tbody", null, yearKeys.map((y) => {
+      const g = years[y];
+      return h("tr", null, h("td", { class: "l name" }, fyLabel(y), h("small", null, `Apr ${y} – Mar ${y + 1}`)), h("td", null, g.n),
+        h("td", null, `${g.w} / ${g.pctN - g.w}`), h("td", null, g.pctN ? `${Math.round((g.w / g.pctN) * 100)}%` : "–"),
+        h("td", { class: sign(g.inr) }, inr(g.inr)), h("td", { class: sign(g.inr) }, g.inv ? fmtPct((g.inr / g.inv) * 100, 2) : "–"),
+        h("td", { class: sign(g.sum) }, g.pctN ? fmtPct(g.sum / g.pctN, 2) : "–"),
+        h("td", null, g.loss < 0 ? (g.gain / Math.abs(g.loss)).toFixed(2) : g.pctN ? "∞" : "–"));
+    })));
+
+  const actions = (t, isOpen) => h("td", { class: "l" }, h("div", { class: "btn-row" },
+    isOpen ? h("button", { class: "btn small", type: "button", onclick: () => closeTradeDialog(t, rerender) }, "Sell") : null,
+    isOpen || canFix(t) ? h("button", { class: "btn small", type: "button", onclick: () => tradeDialog(t, rerender) }, "Edit") : h("span", { class: "muted", title: "Closed trades are locked" }, "Locked"),
+    !isOpen && canFix(t) ? h("button", { class: "btn small", type: "button", onclick: () => reopenTrade(t, rerender) }, "Reopen") : null,
+    !isOpen && canFix(t) ? h("small", { class: "muted", title: "Closed trades lock after the 7:40 pm check" }, fixLabel(t)) : null,
+    isOpen ? h("button", { class: "btn small", type: "button", onclick: async () => {
+      if (confirm(`Delete the ${t.symbol} trade? This cannot be undone.`)) { await tradesQuery((q) => q.delete().eq("id", t.id)); rerender(); }
+    } }, "Delete") : null));
+  const nameCell = (t) => h("td", { class: "l name" }, h("a", { class: "sym", href: `#stock/${encodeURIComponent(t.symbol)}`, title: "Open its results and filings" }, t.symbol), chartLink(t.symbol),
+    h("small", null, [t.setup, t.grade ? `grade ${t.grade}` : null, t.sector].filter(Boolean).join(" · ") || "manual"));
+
+  const openTable = h("table", { class: "static" },
+    h("thead", null, h("tr", null, ["Bought", "Stock", "Qty", "Buy", "Last close", "P&L ₹", "P&L %", "Stop", "To stop", "50-day avg", "Held", "Exit rule", ""].map((c, i) =>
+      h("th", { class: [0, 1, 11, 12].includes(i) ? "l" : null }, c)))),
+    h("tbody", null, open.map((t) => {
+      const { px, date } = price(t);
+      const p = isNum(px) ? (px - t.entry) * t.qty : null;
+      return h("tr", null,
+        h("td", { class: "l" }, fmtDate(t.entry_date, { day: "numeric", month: "short", year: "2-digit" })),
+        nameCell(t), h("td", null, fmtNum(t.qty)), h("td", null, fmtNum(t.entry, 2)),
+        h("td", { title: date ? `Close on ${fmtDate(date)}` : null }, fmtNum(px, 2)),
+        h("td", { class: sign(p) }, inr(p)), h("td", { class: sign(p) }, isNum(px) ? fmtPct((px / t.entry - 1) * 100, 2) : "–"),
+        h("td", null, fmtNum(t.stop, 2)),
+        h("td", null, isNum(px) && isNum(t.stop) ? fmtPct((t.stop / px - 1) * 100, 1) : "–"),
+        h("td", { class: isNum(px) && isNum(t.sma50) && px < t.sma50 ? "neg" : null }, fmtNum(t.sma50, 2)),
+        h("td", null, isNum(t.sessions_held) ? `${t.sessions_held}d` : "–"),
+        h("td", { class: "l" }, h("span", { class: "rule" }, { system: "Stop only", stop_target: "Stop only", manual: "Manual" }[t.exit_rule] || "–"),
+          t.alert ? h("span", { class: "alert" }, t.alert) : null,
+          (() => { const r = st?.results?.[t.symbol]; return r && r.days >= 0 ? h("span", { class: r.days <= 7 ? "alert" : "rule" }, `Results ${fmtDate(r.date, { day: "numeric", month: "short" })}`) : null; })()),
+        actions(t, true));
+    })));
+  const closedTable = h("table", { class: "static" },
+    h("thead", null, h("tr", null, ["Bought", "Sold", "Stock", "Qty", "Buy", "Sell", "Net ₹", "Net %", "Days", "Why", ""].map((c, i) =>
+      h("th", { class: [0, 1, 2, 9, 10].includes(i) ? "l" : null }, c)))),
+    h("tbody", null, closed.map((t) => {
+      const days = t.exit_date ? Math.round((new Date(t.exit_date) - new Date(t.entry_date)) / 86400000) : null;
+      return h("tr", null,
+        h("td", { class: "l" }, fmtDate(t.entry_date, { day: "numeric", month: "short", year: "2-digit" })),
+        h("td", { class: "l" }, fmtDate(t.exit_date, { day: "numeric", month: "short", year: "2-digit" })),
+        nameCell(t), h("td", null, fmtNum(t.qty)), h("td", null, fmtNum(t.entry, 2)), h("td", null, fmtNum(t.exit, 2)),
+        h("td", { class: sign(t.pnl_inr) }, inr(t.pnl_inr)), h("td", { class: sign(t.net_pct) }, fmtPct(t.net_pct, 2)),
+        h("td", null, isNum(days) ? fmtNum(days) : "–"), h("td", { class: "l muted" }, t.exit_reason || "–"),
+        actions(t, false));
+    })));
+
+  app.replaceChildren(
+    h("div", { class: "page-head" }, h("h1", null, "My Trades (cash market)"),
+      h("div", { class: "who" }, h("span", null, ses.user.email))),
+    h("p", { class: "sub", style: "color:var(--muted);font-size:13px;margin:0 0 10px" },
+      "Cash-market positional trades, saved privately. Every weekday evening open trades get the latest close and 50-day average, and are closed automatically only when the stop you entered is hit (a target, a close below the 50-day average or a long hold only shows a warning). A trade you sell by hand can be edited or reopened until the 7:40 pm check; after that it is locked."),
+    h("div", { class: "filters" },
+      h("button", { class: "btn primary", type: "button", onclick: () => tradeDialog({}, rerender) }, "Add a trade"),
+      h("button", { class: "btn", type: "button", onclick: () => exportTrades(rows) }, "Export CSV"),
+      h("span", { class: "note", style: "margin:0" }, "Or use “I took this trade” on a stock in Money Flow → Volume surges.")),
+    h("div", { class: "section-head" }, h("h2", null, `This financial year · ${fyLabel(curFy)}`),
+      h("p", null, `Trades sold from 1 Apr ${curFy} to 31 Mar ${curFy + 1}. On 1 April the totals start fresh and this year moves to “Year by year”. Open positions are as of today.`)),
+    stats,
+    h("section", null, h("div", { class: "section-head" }, h("h2", null, `Open (${open.length})`)),
+      open.length ? h("div", { class: "panel" }, h("div", { class: "table-scroll" }, openTable)) : h("p", { class: "empty" }, "No open trades.")),
+    yearKeys.length ? h("section", null, h("div", { class: "section-head" }, h("h2", null, "Year by year"), h("p", null, "Completed financial years (April–March), by the date trades were sold.")),
+      h("div", { class: "panel" }, h("div", { class: "table-scroll" }, yearTable))) : null,
+    Object.keys(months).length ? h("section", null, h("div", { class: "section-head" }, h("h2", null, "Month by month"), h("p", null, "By the month they were sold. Trade details are kept for 3 months; monthly totals are kept for good.")),
+      h("div", { class: "panel" }, h("div", { class: "table-scroll" }, monthTable))) : null,
+    h("section", null, h("div", { class: "section-head" }, h("h2", null, `Closed (${closed.length})`)),
+      closed.length ? h("div", { class: "panel" }, h("div", { class: "table-scroll" }, closedTable)) : h("p", { class: "empty" }, "No closed trades yet.")));
+}
+
+function exportTrades(rows) {
+  const cols = ["symbol", "entry_date", "entry", "qty", "stop", "target", "exit_rule", "setup", "grade", "sector", "charges",
+    "status", "exit_date", "exit", "exit_reason", "pnl_inr", "net_pct", "last_close", "last_date", "notes"];
+  const esc = (v) => (v == null ? "" : /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
+  const csv = [cols.join(","), ...rows.map((r) => cols.map((c) => esc(r[c])).join(","))].join("\n");
+  const a = h("a", { href: URL.createObjectURL(new Blob([csv], { type: "text/csv" })), download: "my_trades_cash.csv" });
+  document.body.append(a); a.click(); a.remove();
+}
+
 function asOf(sec) {
   return h("p", { class: `asof${sec.provisional ? " live" : ""}` }, sec.provisional
     ? `Live snapshot ${fmtDate(sec.provisional.date, { day: "numeric", month: "short" })}, ${sec.provisional.time} (provisional until the evening update)`
     : `NSE end-of-day data, ${fmtDate(sec.as_of)} · updated every trading evening`);
 }
 // ------------------------------------------------------------------ the tab
-async function mount() {
-  host = document.getElementById("trendHost");
-  root = host.attachShadow({ mode: "open" });
-  const link = h("link", { rel: "stylesheet", href: host.dataset.css });
-  app = h("div", { id: "app" }, h("p", { class: "loading" }, "Loading the latest data…"));
+const PAGES = { trend: "trendHost", trades: "tradesHost" };
+function mount(page) {
+  const el = document.getElementById(PAGES[page]);
+  const sh = el.attachShadow({ mode: "open" });
+  const link = h("link", { rel: "stylesheet", href: el.dataset.css });
+  const box = h("div", { id: "app" }, h("p", { class: "loading" }, "Loading the latest data…"));
   const ready = new Promise((ok) => { link.onload = link.onerror = ok; });
-  root.append(link, app);
-  const theme = () => { const t = document.documentElement.dataset.theme; if (t) host.dataset.theme = t; else delete host.dataset.theme; };
+  sh.append(link, box, h("dialog", { id: "dlg", "aria-label": "Trade" }));
+  const theme = () => { const t = document.documentElement.dataset.theme; if (t) el.dataset.theme = t; else delete el.dataset.theme; };
   theme();
-  new MutationObserver(() => { theme(); if (location.hash.startsWith("#trend")) route(); })      // charts take their colours when drawn
+  new MutationObserver(() => { theme(); if (page === "trend" && location.hash.startsWith("#trend")) route(); })      // charts take their colours when drawn
     .observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
-  await ready;
+  mounted[page] = { host: el, root: sh, app: box, ready };
 }
 async function route() {
-  if (!host) await mount();
+  const page = location.hash.startsWith("#trades") ? "trades" : "trend";
+  if (!mounted[page]) mount(page);
+  await mounted[page].ready;
+  ({ host, root, app } = mounted[page]);
+  const box = app;
   if (Date.now() - loadedAt > 10 * 60000) { Object.keys(cache).forEach((k) => delete cache[k]); loadedAt = Date.now(); }
   const key = (location.hash.match(/^#trend\/([A-Z0-9]+)/) || [])[1];
   try {
-    if (key) await viewSector(app, key); else await viewOverview(app);
+    if (page === "trades") await viewTrades(box); else if (key) await viewSector(box, key); else await viewOverview(box);
   } catch (err) {
     console.error(err);
-    app.replaceChildren(h("p", { class: "empty" }, `The data could not be loaded (${err.message}). Refresh the page; if it persists, the evening update of the sector data may have failed.`));
+    box.replaceChildren(h("p", { class: "empty" }, page === "trades" ? `Your trades could not be loaded: ${err.message}. Refresh to try again.`
+      : `The data could not be loaded (${err.message}). Refresh the page; if it persists, the evening update of the sector data may have failed.`));
   }
 }
-return { render: route };
+return { render: route, take: takeTrade };
 })();

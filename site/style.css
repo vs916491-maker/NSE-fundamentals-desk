@@ -50,7 +50,7 @@ button, select, input { font: inherit; color: inherit; }
   padding: 16px 20px 8px; max-width: 1200px; margin: 0 auto;
 }
 .brand { display: flex; gap: 12px; align-items: center; }
-.logo { width: 34px; height: 34px; border-radius: 9px; background: var(--accent);
+.logo { flex: none; width: 34px; height: 34px; border-radius: 9px; background: var(--accent);
   background-image: linear-gradient(135deg, transparent 45%, rgba(255,255,255,.35) 46%, rgba(255,255,255,.35) 54%, transparent 55%); }
 h1 { margin: 0; font-size: 19px; letter-spacing: -.01em; }
 .sub { margin: 2px 0 0; color: var(--muted); font-size: 12.5px; }
@@ -434,5 +434,7 @@ details.method ul { padding-left: 18px; }
 .mflight { font-size: 14px; margin-top: 8px; } .mflight > b { display: block; font-size: 16px; margin-bottom: 2px; }
 #mfSurgeNote { margin-top: 8px; }
 @media (max-width: 640px) { #mfSurge .name { max-width: 110px; } #mfSurge td, #mfSurge th { padding: 8px 7px; } }
-/* 12 tabs on one line on a laptop */
-@media (min-width: 761px) { .tabs a { padding-left: 9px; padding-right: 9px; font-size: 14px; } }
+/* 13 tabs on one line on a laptop */
+@media (min-width: 761px) { .tabs a { padding-left: 7px; padding-right: 7px; font-size: 13.5px; } }
+.take { border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 4px 9px; font: 500 12.5px var(--sans); cursor: pointer; } .take:hover { border-color: var(--accent); color: var(--accent); }
+@media (max-width: 480px) { .top { position: relative; } .brand { padding-right: 78px; } .datebar .out { position: absolute; right: 16px; top: 16px; padding: 4px 9px; } }

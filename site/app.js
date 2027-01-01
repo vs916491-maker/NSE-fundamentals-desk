@@ -1500,6 +1500,7 @@ const MF_SURGE = [
   { key: "before", label: "6m before", f: (r) => pct(r.before) },
   { key: "ret", label: "Since surge", f: (r) => r.do === "new" ? '<span class="dim">–</span>' : pct(r.ret) },
   { key: "dii", label: "MF · FII deals ₹cr", f: (r) => r.dii || r.fii ? `${mfInst(r.dii)} · ${mfInst(r.fii)}` : '<span class="dim">–</span>' },
+  { key: "take", label: "", l: 1, sv: () => 0, f: (r) => r.ex === "BSE" ? "" : `<button class="take" data-take="${esc(r.sym)}" title="Log it in My Trades with this price and stop">I took this trade</button>` },
 ];
 const MF_ZONE = {
   high: ["r-Green", "up", "GOOD ZONE: strong market", "Most stocks are in an uptrend, the best time for surges."],
@@ -1512,6 +1513,8 @@ function mfSurge(d) {
   $("#mfLight").innerHTML = `<div class="regime mflight ${z[0]}"><b class="${z[1]}">${z[2]}</b>${s.breadth}% of traded stocks are above their 200-day average (${s.breadth_1m}% a month ago). ${z[3]}
     <span class="dim">Average result per trade, 2019 to 2026: above 70% +11%, 50% or below +12%, in between about 0%.</span></div>`;
   table($("#mfSurge"), "mfg2", MF_SURGE, s.buy, ["do", false]);
+  $("#mfSurge").querySelectorAll("[data-take]").forEach((b) => b.onclick = () => { const r = s.buy.find((q) => q.sym === b.dataset.take && q.ex !== "BSE");
+    Trend.take({ symbol: r.sym, entry: r.now, stop: r.stop, setup: `Volume surge: ${MF_DO[r.do][1].toLowerCase()}`, sector: r.ind || null, source: "setup" }); });
   const list = (l, v) => l.map((r) => `${r.ex === "BSE" ? exSym(r) : `<span class="sym" data-sym="${esc(r.sym)}">${esc(r.sym)}</span>`}${v ? " " + pct(r.ret) : ""}`).join(" · ") || "none";
   $("#mfSurgeNote").innerHTML = `<p class="note">${s.scanned} companies trading ₹5 cr+ a day were scanned${s.bse == null ? " (NSE only today)" : `: NSE, plus ${s.bse} listed only on BSE`}. <b>Holding gain</b> = still above its surge-day close. <b>Bounce</b> = fell 5% or more to a moving average or the surge level, then rose 2%+ on 1.5× volume. Leave after a close below the stop.</p>
     <p class="note"><b>Watch for a bounce (${s.wait.length}):</b> ${list(s.wait)}</p>
@@ -1588,7 +1591,7 @@ async function render() {
     const day = S.date ? await loadDay(S.date) : { announcements: [], results: [], holdings: [], deals: [] };
     if (my !== rendering) return;
     if (tab === "today") { renderToday(day); renderFlowsCompact().catch(console.error); }
-    else if (tab === "trend") await Trend.render();
+    else if (tab === "trend" || tab === "trades") await Trend.render();
     else if (tab === "ideas") await renderIdeas();
     else if (tab === "fii") await renderFii();
     else if (tab === "news") await renderNews();
