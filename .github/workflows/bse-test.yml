@@ -1,0 +1,35 @@
+name: BSE and SME test (no publishing)
+# Push to "bse-test": writes nothing to main; results go to "bse-test-out".
+on:
+  push:
+    branches: [bse-test]
+permissions:
+  contents: write
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12", cache: pip, cache-dependency-path: requirements.txt}
+      - run: pip install -q -r requirements.txt
+      - uses: actions/cache@v4
+        with:
+          path: .pxcache
+          key: pxtest-${{ github.run_id }}
+          restore-keys: |
+            pxtest-
+            pxcache-
+      - run: mkdir -p /tmp/res && (time python -u collector/run.py --moneyflow-only) 2>&1 | tee /tmp/res/run.log
+      - if: always()
+        run: |
+          cp site/data/moneyflow.json /tmp/res/; du -sh .pxcache .pxcache/* | tail -5 >> /tmp/res/run.log
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git checkout -qf --orphan bse-test-out
+          git rm -rfq --cached . > /dev/null
+          mkdir /tmp/r2 && cp /tmp/res/* /tmp/r2/ && cp /tmp/res/* .
+          git add -f run.log moneyflow.json
+          git commit -qm "test"
+          git push -qf origin bse-test-out
