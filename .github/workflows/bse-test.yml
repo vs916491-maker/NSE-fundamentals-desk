@@ -21,7 +21,7 @@ jobs:
           restore-keys: |
             pxtest-
             pxcache-
-      - run: mkdir -p /tmp/res && (time python -u collector/run.py --moneyflow-only) 2>&1 | tee /tmp/res/run.log
+      - run: mkdir -p /tmp/res && (time python -u collector/run.py --moneyflow-only) 2>&1 | tee /tmp/res/run.log; python -c "import pandas as pd,glob; x=pd.concat(pd.read_csv(f) for f in sorted(glob.glob(\".pxcache/bse/*\"))); x=x[x.symbol.isin([\"NSE\",\"NSDL\",\"ASMTEC\",\"YASHHV\",\"AFCOM\"])]; print(x.groupby(\"symbol\").agg(n=(\"date\",\"size\"),first=(\"date\",\"min\"),grp=(\"grp\",\"last\")))" | tee -a /tmp/res/run.log
       - if: always()
         run: |
           cp site/data/moneyflow.json cache/small_papers.json /tmp/res/; du -sh .pxcache .pxcache/* | tail -5 >> /tmp/res/run.log
