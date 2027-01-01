@@ -1,14 +1,14 @@
 """Companies the main scan does not hold (his request, 1 Jan 2027, after KRATIKAL broke out unseen):
   bse_main   BSE-only companies of BSE's main board: added to the surge scan under the same rules.
   radar      "SME Radar": the SME boards of NSE and BSE under looser rules, kept apart from every other list.
-  entering   filings of BSE-only and SME companies searched for the words of collector/emerging.csv, no size limit.
+  entering   filings, presentations and press releases of BSE-only and SME companies searched for the words of
+             collector/emerging.csv, no size limit.
 Prices: the exchanges' own daily files, kept in .pxcache/bse and .pxcache/sme (GitHub's cache carries them; read again when
-missing, about 10 minutes). Filings of the last 60 days: .pxcache/ann. Keys are "BSE:SYMBOL" so that a BSE symbol can never be
+missing, about 4 minutes). Keys are "BSE:SYMBOL" so that a BSE symbol can never be
 mistaken for another company's NSE symbol. A company listed on both exchanges is always read from NSE.
 Moves of more than 35% in a day that no split or bonus explains: the stock is left out (bad or unadjusted data)."""
 from __future__ import annotations
 
-import gzip
 import html
 import io
 import json
@@ -41,6 +41,7 @@ R_VAL, R_PRICE, R_DAY, R_VOL, R_CLV, R_HIGH = 1.0, 30, .05, 3.0, .3, 60   # ₹ 
 R_COST = 2.0                                # round trip, %: wide spreads
 R_RUN, R_RUN6 = 25, 50                      # "already run up": % above the 50-day average, % up in the 6 months before
 E_VAL, E_MAX = 0.1, 8                       # filings: ₹ cr a day so that it can be bought at all, companies shown per theme
+P_MIN, P_SHARE, PDF_PAGES = 4, .5, 15       # words found in a company's own paper: at least 4 times and half as often as its top theme
 ANN_SKIP = re.compile(r"newspaper|trading window|certificate|investor meet|analyst|compliance|board meeting intimation|loss of share|change in (?:director|management)|voting result|scrutini", re.I)
 
 
@@ -80,8 +81,8 @@ def _bse():
     return _loc.b
 
 
-def _each(items, fn, minutes):
-    """fn over items, 4 at a time, stopping when the time is up."""
+def _each(items, fn, minutes, threads=4):
+    """fn over items, a few at a time, stopping when the time is up."""
     t0 = time.time()
 
     def one(x):
@@ -90,7 +91,7 @@ def _each(items, fn, minutes):
                 fn(x)
             except Exception as e:  # noqa: BLE001
                 log.warning("%s: %s", x, str(e)[:150])
-    with ThreadPoolExecutor(4) as ex:
+    with ThreadPoolExecutor(threads) as ex:
         list(ex.map(one, items))
 
 
@@ -256,6 +257,21 @@ def load(n, days, own_ca):
     for sym, r in sl.iterrows():
         if r["date"] in recent and sym in names and not sym.endswith("-RE"):
             who[sym] = {"s": sym, "x": "NSE", "n": names[sym], "sme": True, "t2t": r["grp"] == "ST", "lot": int(lots[sym]) if sym in lots else None, "mcap": None}
+    try:                                    # NSE's daily report zip holds every company's market cap
+        for d in days[:-4:-1]:
+            try:
+                z = zipfile.ZipFile(io.BytesIO(n.get(NSE_A + f"archives/equities/bhavcopy/pr/PR{d:%d%m%y}.zip", raw=True, tries=2)))
+            except RuntimeError:
+                continue
+            q = pd.read_csv(z.open(next(x for x in z.namelist() if x.lower().startswith("mcap"))))
+            q.columns = [c.strip().upper() for c in q.columns]
+            m = dict(zip(q["SYMBOL"].astype(str).str.strip(), pd.to_numeric(q[next(c for c in q.columns if c.startswith("MARKET CAP"))], errors="coerce") / 1e7))
+            for k in who:
+                if who[k]["x"] == "NSE" and m.get(k) == m.get(k):
+                    who[k]["mcap"] = m.get(k)
+            break
+    except Exception as e:  # noqa: BLE001
+        log.warning("NSE market caps: %s", str(e)[:120])
     s = s[s.symbol.isin(who)]
     try:
         ca.update(_nse_sme_ca(n, days))
@@ -342,73 +358,104 @@ def radar(n, S, who, days, mcap, tags):
 
 
 # ---------------------------------------------------------------- filings
-def filings(n, who, as_of: date, minutes=10):
-    """{key: [(date, text, link)]} of BSE-only and SME companies, last 60 days. Only their own filings are kept on file."""
-    fold = os.path.join(ROOT, "ann")
-    os.makedirs(fold, exist_ok=True)
-    code = {w["code"]: k for k, w in who.items() if w["x"] == "BSE"}
-    want = [as_of - timedelta(days=k) for k in range(M.NEW_DAYS)]
-    path = lambda d: os.path.join(fold, d.isoformat() + ".json.gz")  # noqa: E731
-    for fn in os.listdir(fold):
-        if fn[:10] < want[-1].isoformat():
-            os.remove(os.path.join(fold, fn))
+def filings(n, who, val, as_of: date, minutes=8):
+    """{key: [(date, kind, text, link)]}, newest first, last 60 days: BSE-only and SME companies that trade enough to be bought."""
+    frm, out = as_of - timedelta(days=M.NEW_DAYS), {}
+    clean = lambda t: re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", t or ""))).strip()[:1500]  # noqa: E731
 
-    def one(d):
-        rows, page, total = [], 1, 1
-        while page <= total and page <= 80:
-            j = _bse().json(f"AnnSubCategoryGetData/w?pageno={page}&strCat=Company%20Update&strPrevDate={d:%Y%m%d}&strScrip=&strSearch=P&strToDate={d:%Y%m%d}&strType=C&subcategory=-1")
-            t = j.get("Table") or []
-            total = -(-int((j.get("Table1") or [{}])[0].get("ROWCNT") or 0) // 50)
-            for a in t:
-                if a.get("SCRIP_CD") in code and not ANN_SKIP.search(f"{a.get('SUBCATNAME')} {a.get('NEWSSUB')}"):
-                    txt = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", a.get("MORE") or a.get("HEADLINE") or ""))).strip()
-                    rows.append([code[a["SCRIP_CD"]], txt[:1500], a.get("ATTACHMENTNAME") or ""])
-            page += 1
-        for a in n_sme(d):
-            rows.append(a)
-        with gzip.open(path(d), "wt") as fh:
-            json.dump(rows, fh)
-
-    def n_sme(d):
-        if not hasattr(_loc, "n"):
-            _loc.n = type(n)()
-        q = f"{d:%d-%m-%Y}"
-        return [[a["symbol"], (a.get("attchmntText") or "").strip()[:1500], a.get("attchmntFile") or ""] for a in _loc.n.get("/api/corporate-announcements", {"index": "sme", "from_date": q, "to_date": q}) or []
-                if a.get("symbol") in who and not ANN_SKIP.search(a.get("desc") or "")]
-    _each([d for d in want if not os.path.exists(path(d)) or (as_of - d).days < 2], one, minutes)       # the last 2 days again: late filers
-    out = {}
-    for d in want:
-        if os.path.exists(path(d)):
-            with gzip.open(path(d), "rt") as fh:
-                for k, t, a in json.load(fh):
-                    u = a if a.startswith("http") else B + "xml-data/corpfiling/AttachLive/" + a if a else ""
-                    out.setdefault(k, []).append((d.isoformat(), t, u))
-    log.info("filings on file: %d days, %d companies", sum(os.path.exists(path(d)) for d in want), len(out))
+    def one(k):
+        j = _bse().json(f"AnnSubCategoryGetData/w?pageno=1&strCat=-1&strPrevDate={frm:%Y%m%d}&strScrip={who[k]['code']}&strSearch=P&strToDate={as_of:%Y%m%d}&strType=C&subcategory=-1")
+        out[k] = [(a["NEWS_DT"][:10], a.get("SUBCATNAME") or "", clean(a.get("MORE") or a.get("HEADLINE")), B + "xml-data/corpfiling/AttachLive/" + a["ATTACHMENTNAME"] if a.get("ATTACHMENTNAME") else "")
+                  for a in j.get("Table") or []]
+    _each([k for k, w in who.items() if w["x"] == "BSE" and val.get(k, 0) >= E_VAL], one, minutes, 8)
+    d = frm
+    while d <= as_of:
+        e = min(d + timedelta(days=9), as_of)
+        try:
+            for a in n.get("/api/corporate-announcements", {"index": "sme", "from_date": f"{d:%d-%m-%Y}", "to_date": f"{e:%d-%m-%Y}"}) or []:
+                if a.get("symbol") in who and val.get(a["symbol"], 0) >= E_VAL:
+                    out.setdefault(a["symbol"], []).append(((a.get("sort_date") or "")[:10] or e.isoformat(), a.get("desc") or "", clean(a.get("attchmntText")), a.get("attchmntFile") or ""))
+        except RuntimeError as x:
+            log.warning("NSE SME filings %s: %s", d, str(x)[:100])
+        d = e + timedelta(days=1)
+    for l in out.values():
+        l.sort(key=lambda r: r[0], reverse=True)
+    log.info("filings of %d small companies", len(out))
     return out
 
 
-def entering(themes, filed, who, val, mcap):
-    """({theme: [rows]}, {key: [themes]}): small companies whose filings use a theme's words, newest first."""
+def _pdf_text(raw):
+    from pypdf import PdfReader
+    r, t = PdfReader(io.BytesIO(raw)), ""
+    for p in r.pages[:PDF_PAGES]:
+        t += " " + (p.extract_text() or "")
+        if len(t) > 40000:
+            break
+    return re.sub(r"\s+", " ", t)
+
+
+def papers(n, themes, filed, who, path, jload, jsave, minutes=12):
+    """{key: {"d", "f", "t": {theme: times mentioned}}}: what each company's own newest presentation or press release talks about.
+    The one-line summaries filed with the exchange seldom say what a company does (KRATIKAL's never say cybersecurity).
+    Each paper is read once and the counts are kept in cache/small_papers.json."""
+    words = "|".join(t["theme"] + t["keywords"] for t in themes)
+    old = jload(path, {}) or {}
+    have = old.get("c") or {} if old.get("w") == words else {}         # the word lists changed: count again
+    todo = []
+    for k, l in filed.items():
+        best = next((r for r in l if r[3] and re.search(r"investor presentation", r[1] + " " + r[2], re.I)), None) or next((r for r in l if r[3] and re.search(r"press release|media release", r[1] + " " + r[2], re.I)), None)
+        if best and (have.get(k) or {}).get("f") != best[3] and not (k in have and have[k]["d"] >= best[0]):
+            todo.append((k, best))
+    pats = [(t["theme"], re.compile(t["keywords"], re.I)) for t in themes]
+
+    def one(x):
+        k, (d, _, _, u) = x
+        if who[k]["x"] == "BSE":
+            try:
+                raw = _bse().get(u, tries=1)
+            except RuntimeError:
+                raw = _bse().get(u.replace("AttachLive", "AttachHis"), tries=1)
+        else:
+            if not hasattr(_loc, "n"):
+                _loc.n = type(n)()
+            raw = _loc.n.get(u, raw=True, tries=2)
+        t = _pdf_text(raw) if raw[:5] == b"%PDF-" and len(raw) < 25e6 else ""
+        have[k] = {"d": d, "f": u, "n": len(t), "t": {name: c for name, c in ((a, len(rx.findall(t))) for a, rx in pats) if c}}
+    _each(todo, one, minutes)
+    jsave(path, {"w": words, "c": {k: have[k] for k in sorted(have) if k in who}})
+    log.info("company papers: %d to read, %d on file", len(todo), len(have))
+    return have
+
+
+def entering(themes, filed, read, who, val, mcap):
+    """({theme: [rows]}, {key: [themes]}). A company belongs to a theme when a filing of the last 60 days uses the theme's words,
+    or when its own newest presentation / press release uses them often (and no other theme's far more often)."""
     out, tags = {}, {}
     for t in themes:
         rx, rows = re.compile(t["keywords"], re.I), []
-        for k, l in filed.items():
+        for k in set(filed) | set(read):
             if k not in who:
                 continue
-            hits = []
-            for d, txt, u in l:
-                txt = re.sub(r"^.{0,90}?has (?:informed|submitted to) the Exchange,?\s*(?:that|about|regarding|of)?\s*", "", txt)
-                own = re.sub(re.escape(re.sub(r"\s+(?:ltd|limited)\.?$", "", who[k]["n"], flags=re.I)), " ", txt, flags=re.I)     # the company's own name is not news
+            w, hits = who[k], []
+            name = re.sub(r"\s+(?:ltd|limited)\.?$", "", w["n"], flags=re.I)
+            for d, kind, txt, u in filed.get(k, []):
+                if ANN_SKIP.search(kind):
+                    continue
+                own = re.sub(re.escape(name), " ", re.sub(r"^.{0,90}?has (?:informed|submitted to) the Exchange,?\s*(?:that|about|regarding|of)?\s*", "", txt), flags=re.I)     # the company's own name is not news
                 m = None if M.NOT_NEWS.search(own) else rx.search(own)
                 if m:
                     q = max(0, m.start() - 90)
                     hits.append((d, ("…" if q else "") + own[q:m.end() + 90].strip(), u))
-            if hits:
-                tags.setdefault(k, []).append(t["theme"])
-                v = float(val.get(k, 0) or 0)
-                if v >= E_VAL:
-                    w = who[k]
-                    rows.append({"s": w["s"], "x": w["x"], "u": w.get("u"), "n": w["n"], "mcap": M._r(w.get("mcap") or mcap.get(k), 0), "val": M._r(v, 1), "sme": w["sme"], "d": hits[0][0], "t": hits[0][1], "f": hits[0][2], "k": len(hits)})
-        rows.sort(key=lambda r: (r["k"] > 1, r["d"]), reverse=True)
+            p = read.get(k) or {}
+            c, top = (p.get("t") or {}).get(t["theme"], 0), max((p.get("t") or {"": 0}).values() or [0])
+            strong = c >= P_MIN and c >= P_SHARE * top
+            if not hits and not strong:
+                continue
+            tags.setdefault(k, []).append((c if strong else 0, t["theme"]))
+            v = float(val.get(k, 0) or 0)
+            if v >= E_VAL:
+                h = (p["d"], f"its own presentation or press release uses these words {c} times", p["f"]) if strong else hits[0]
+                rows.append({"s": w["s"], "x": w["x"], "u": w.get("u"), "n": w["n"], "mcap": M._r(w.get("mcap") or mcap.get(k), 0), "val": M._r(v, 1), "sme": w["sme"], "d": h[0], "t": h[1], "f": h[2], "k": c if strong else 0})
+        rows.sort(key=lambda r: (r["k"] > 0, r["val"]), reverse=True)
         out[t["theme"]] = rows[:E_MAX]
-    return out, tags
+    return out, {k: [b for _, b in sorted(l, reverse=True)][:2] for k, l in tags.items()}
