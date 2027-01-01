@@ -884,13 +884,13 @@ def build(n, data_dir, cache_dir, jload, jsave, last: date, names, mcap, hold, f
             for r in l if isinstance(l, list) else []:
                 if r["sym"].startswith("BSE:"):
                     w = small["who"][r["sym"]]
-                    r.update(sym=w["s"], x="BSE", u=w["u"])
+                    r.update(sym=w["s"], ex="BSE", u=w["u"])
         out["surge"]["bse"] = int((f2["val"][[c for c in f2["c"].columns if c.startswith("BSE:")]].iloc[-1] >= MIN_VALUE_CR).sum())
         try:
             S = small["S"]
             val = {k: float(v) for t in (S, small["T"]) for k, v in ((t["close"] * t["volume"]).tail(20).sum() / 20 / 1e7).items()}
             lst, filed = _here("emerging.csv"), SB.filings(n, small["who"], val, as_of)
-            ent, tg = SB.entering(lst, filed, SB.papers(n, lst, filed, small["who"], os.path.join(cache_dir, "small_papers.json"), jload, jsave), small["who"], val, mcap)
+            ent, tg = SB.entering(lst, filed, SB.papers(n, lst, filed, small["who"], os.path.join(cache_dir, "small_papers.json"), jload, jsave), small["who"], val, mcap, as_of)
             for r in em:
                 r["small"] = ent.get(r["name"], [])
             out["sme"] = SB.radar(n, S, small["who"], [d.date() for d in S["close"].index], mcap, tg)
