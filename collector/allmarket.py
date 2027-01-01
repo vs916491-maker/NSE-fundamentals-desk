@@ -1,8 +1,8 @@
 """Prices, volume and delivery of every company listed on NSE (main board), for the surge scan.
 
 About 400 sessions of NSE's daily files are kept in .pxcache/ (not in git; GitHub's cache carries it from run to run,
-and it is read again from NSE when the cache is missing, about 5 minutes). ETFs and SME-board stocks are left out.
-BSE-only companies were checked on 1 Jan 2027: about 10 trade 5 crore a day, 4 signals since 2019, so they are not read."""
+and it is read again from NSE when the cache is missing, about 5 minutes). ETFs are left out.
+BSE-only companies and both SME boards: smallboards.py."""
 from __future__ import annotations
 
 import io

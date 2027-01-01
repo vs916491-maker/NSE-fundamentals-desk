@@ -97,6 +97,7 @@ main { max-width: 1200px; margin: 0 auto; padding: 16px 20px 40px; }
 .card .head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
 .sym { font-weight: 700; letter-spacing: .01em; cursor: pointer; }
 .sym:hover { text-decoration: underline; }
+.exsym { font-weight: 700; letter-spacing: .01em; color: var(--ink); text-decoration: none; } .exsym:hover { text-decoration: underline; }
 .co { color: var(--muted); font-size: 13.5px; }
 .time { margin-left: auto; color: var(--muted); font-size: 12px; font-family: var(--mono); }
 .pill { font-size: 11.5px; font-weight: 600; padding: 2px 7px; border-radius: 99px; color: var(--c); background: color-mix(in srgb, var(--c) 13%, transparent); }
@@ -422,6 +423,8 @@ details.method ul { padding-left: 18px; }
 .mfline { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; } .mfline .vtag { font-size: 11.5px; padding: 1px 8px; }
 .mfsc { margin-left: auto; font-weight: 600; white-space: nowrap; }
 .mfsub { font-size: 12.5px; color: var(--muted); margin-top: 3px; } .mfsub .sym { color: var(--ink); }
+.mfsw { display: inline-block; min-width: 190px; max-width: 260px; white-space: normal; font-size: 12.5px; line-height: 1.4; color: var(--t-Rating); }
+.mfsf { display: block; font-size: 11.5px; font-weight: 600; color: var(--t-Rating); } #mfSme .l { font-family: inherit; }
 .mfideas { grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
 .mfidea .thead { align-items: center; } .mfrank { font-size: 12px; font-weight: 600; background: var(--ink); color: var(--panel); border-radius: 4px; padding: 1px 6px; }
 .mfgroup { margin: 6px 0; font-size: 13.5px; } .mfgroup .vtag { font-size: 11px; padding: 1px 7px; }
