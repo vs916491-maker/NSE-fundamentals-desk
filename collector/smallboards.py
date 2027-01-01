@@ -28,6 +28,7 @@ import history
 import moneyflow as M
 
 log = logging.getLogger("smallboards")
+logging.getLogger("pypdf").setLevel(logging.ERROR)
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".pxcache")
 B = "https://www.bseindia.com/"
 API = "https://api.bseindia.com/BseIndiaAPI/api/"
@@ -42,6 +43,8 @@ R_COST = 2.0                                # round trip, %: wide spreads
 R_RUN, R_RUN6 = 25, 50                      # "already run up": % above the 50-day average, % up in the 6 months before
 E_VAL, E_MAX, PAPER_DAYS = 0.1, 8, 200                       # filings: ₹ cr a day so that it can be bought at all, companies shown per theme
 P_MIN, P_SHARE, PDF_PAGES = 4, .5, 15       # words found in a company's own paper: at least 4 times and half as often as its top theme
+PAPER_WORDS = {"Cybersecurity": r"cyber|\bVAPT\b|penetration test|phishing|vulnerabilit|\bSIEM\b|zero trust"}      # more words, for a company's own papers only
+NOT_THEME = re.compile(r"hydrogen peroxide|titanium city|satellite,|satellite road|\bADC India|\bsachin tower", re.I)    # addresses and look-alikes
 ANN_SKIP = re.compile(r"newspaper|trading window|certificate|investor meet|analyst|compliance|board meeting intimation|loss of share|change in (?:director|management)|voting result|scrutini", re.I)
 
 
@@ -402,25 +405,25 @@ def _pdf_text(raw):
         t += " " + (p.extract_text() or "")
         if len(t) > 40000:
             break
-    return re.sub(r"\s+", " ", t)
+    return NOT_THEME.sub(" ", re.sub(r"\s+", " ", t))
 
 
 def papers(n, themes, filed, who, path, jload, jsave, minutes=8):
     """{key: {"d", "f", "t": {theme: times mentioned}}}: what each company's own newest presentation or press release talks about.
     The one-line summaries filed with the exchange seldom say what a company does (KRATIKAL's never say cybersecurity).
     Each paper is read once and the counts are kept in cache/small_papers.json."""
-    words = "|".join(t["theme"] + t["keywords"] for t in themes)
+    kw = {t["theme"]: t["keywords"] + ("|" + PAPER_WORDS[t["theme"]] if t["theme"] in PAPER_WORDS else "") for t in themes}
+    words = "|".join(a + b for a, b in kw.items())
     old = jload(path, {}) or {}
     have = old.get("c") or {} if old.get("w") == words else {}         # the word lists changed: count again
     todo = []
     for k, l in filed.items():
-        best = next((r for r in l if r[3] and re.search(r"investor presentation", r[1] + " " + r[2], re.I)), None) or next((r for r in l if r[3] and re.search(r"press release|media release", r[1] + " " + r[2], re.I)), None)
-        if best and (have.get(k) or {}).get("f") != best[3] and not (k in have and have[k]["d"] >= best[0]):
-            todo.append((k, best))
-    pats = [(t["theme"], re.compile(t["keywords"], re.I)) for t in themes]
+        cand = [r for r in l if r[3] and re.search(r"investor presentation|press release|media release", r[1] + " " + r[2], re.I)][:3]
+        if cand and not (k in have and have[k]["d"] >= cand[0][0]):
+            todo.append((k, cand))
+    pats = [(a, re.compile(b, re.I)) for a, b in kw.items()]
 
-    def one(x):
-        k, (d, _, _, u) = x
+    def read(k, u):
         if who[k]["ex"] == "BSE":
             try:
                 raw = _bse().get(u, tries=1)
@@ -431,7 +434,20 @@ def papers(n, themes, filed, who, path, jload, jsave, minutes=8):
                 _loc.n = type(n)()
             raw = _loc.n.get(u, raw=True, tries=2)
         t = _pdf_text(raw) if raw[:5] == b"%PDF-" and len(raw) < 25e6 else ""
-        have[k] = {"d": d, "f": u, "n": len(t), "t": {name: c for name, c in ((a, len(rx.findall(t))) for a, rx in pats) if c}}
+        return {"f": u, "t": {name: c for name, c in ((a, len(rx.findall(t))) for a, rx in pats) if c}}
+
+    def one(x):
+        k, cand = x                         # up to 3 papers: the newest is often only a covering letter
+        got = []
+        for r in cand:
+            try:
+                got.append(read(k, r[3]))
+            except Exception as e:  # noqa: BLE001
+                log.info("paper of %s: %s", k, str(e)[:100])
+            if got and max(got[-1]["t"].values(), default=0) >= 2 * P_MIN:
+                break
+        if got:
+            have[k] = {"d": cand[0][0], **max(got, key=lambda g: max(g["t"].values(), default=0))}
     _each(todo, one, minutes)
     jsave(path, {"w": words, "c": {k: have[k] for k in sorted(have) if k in who}})
     log.info("company papers: %d to read, %d on file", len(todo), len(have))
@@ -453,6 +469,7 @@ def entering(themes, filed, read, who, val, mcap, as_of: date):
                 if d < since or ANN_SKIP.search(kind):
                     continue
                 own = re.sub(re.escape(name), " ", re.sub(r"^.{0,90}?has (?:informed|submitted to) the Exchange,?\s*(?:that|about|regarding|of)?\s*", "", txt), flags=re.I)     # the company's own name is not news
+                own = NOT_THEME.sub(" ", own)
                 m = None if M.NOT_NEWS.search(own) else rx.search(own)
                 if m:
                     q = max(0, m.start() - 90)
